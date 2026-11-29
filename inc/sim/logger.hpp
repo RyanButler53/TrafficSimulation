@@ -38,6 +38,16 @@
 class CarLogger 
 {
 
+
+
+    protected:
+    
+
+    public:
+
+    CarLogger() = default;
+    virtual ~CarLogger(){};
+
     /**
      * @brief Writes the Car Snapshots to the file or database. Much slower as this hits 
      * the file system. This is called by the call operator to support streaming. 
@@ -51,21 +61,6 @@ class CarLogger
      * @return std::expected<void, std::string> 
      */
     virtual std::expected<void, std::string> writeCars(std::vector<CarData> cardata) = 0;
-
-    protected:
-    
-    /**
-     * @brief Splits the logs up by which car id and sorted by timestamp. Used to arrange before calling WriteData;
-     * 
-     * @param [in] snapshots Car Snapshots sent to the logger 
-     * @param [out] partitions Mapping of car ids to all their timestampe
-     */
-    void partition(std::vector<CarSnapshot>&& snapshots, std::unordered_map<size_t, std::vector<CarSnapshot>>& partitions);
-
-    public:
-
-    CarLogger() = default;
-    virtual ~CarLogger(){};
 
     /**
      * @brief Write the simulation stats to the database. Called by the simulation
@@ -132,8 +127,16 @@ class FileLogger : public CarLogger {
  * @details This logging format is useful for viewing the state of a single car over time
  * 
  */
-struct IndividualCarLogger : public FileLogger {
+class IndividualCarLogger : public FileLogger {
+    /**
+     * @brief Splits the logs up by which car id and sorted by timestamp. Used to arrange before calling WriteData;
+     * 
+     * @param [in] snapshots Car Snapshots sent to the logger 
+     * @param [out] partitions Mapping of car ids to all their timestampe
+     */
+    void partition(std::vector<CarSnapshot>&& snapshots, std::unordered_map<size_t, std::vector<CarSnapshot>>& partitions);
 
+    public:
     using FileLogger::FileLogger;
 
     std::expected<void, std::string> writeSnapshots(std::vector<CarSnapshot> snapshots) override;

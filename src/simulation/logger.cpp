@@ -26,19 +26,6 @@
 namespace fs = std::filesystem;
 
 
-void CarLogger::partition(std::vector<CarSnapshot>&& snapshots, std::unordered_map<size_t, std::vector<CarSnapshot>>& partitions){
-    for (CarSnapshot& snapshot : snapshots){
-        size_t id = snapshot.id;
-        if (!partitions.contains(id)){
-            partitions[id] = {};
-        }
-        partitions[id].push_back(std::move(snapshot));
-    }
-    for (auto& [_, logs] : partitions){
-        std::ranges::sort(logs, [](const CarSnapshot& c1, const CarSnapshot& c2){return c1.t < c2.t;});
-    }
-}
-
 // Main loop
 std::expected<void, std::string> CarLogger::run(CommunicationsManager& comms){
     DataType messageType = DataType::NO_DATA;
@@ -171,6 +158,19 @@ std::expected<void, std::string> IndividualCarLogger::writeSnapshots(std::vector
         logfile.close();
     }
     return {};
+}
+
+void IndividualCarLogger::partition(std::vector<CarSnapshot>&& snapshots, std::unordered_map<size_t, std::vector<CarSnapshot>>& partitions){
+    for (CarSnapshot& snapshot : snapshots){
+        size_t id = snapshot.id;
+        if (!partitions.contains(id)){
+            partitions[id] = {};
+        }
+        partitions[id].push_back(std::move(snapshot));
+    }
+    for (auto& [_, logs] : partitions){
+        std::ranges::sort(logs, [](const CarSnapshot& c1, const CarSnapshot& c2){return c1.t < c2.t;});
+    }
 }
 
 // FILE TIME SERIES LOGGER

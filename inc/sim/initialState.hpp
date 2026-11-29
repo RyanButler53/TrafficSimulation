@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include "shared/expected.hpp"
 #include <filesystem>
 #include <yaml-cpp/yaml.h>
 #include "highway.hpp"
