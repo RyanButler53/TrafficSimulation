@@ -52,6 +52,9 @@ std::expected<void, std::string> CarLogger::run(CommunicationsManager& comms){
         } else if (auto pkt = std::dynamic_pointer_cast<CarSnapshotPacket>(packet)){
             messageType = DataType::SNAPSHOT_DATA;
             writeResult = writeSnapshots(pkt->moveData());
+        } else if (auto pkt = std::dynamic_pointer_cast<CheckpointPacket>(packet)){
+            messageType = DataType::CHECKPOINT_DATA;
+            writeResult = logCheckpoints(pkt->moveData());
         } else if (auto pkt = std::dynamic_pointer_cast<EndOfData>(packet)){
             messageType = DataType::END_OF_DATA;
         }
@@ -118,7 +121,8 @@ namespace {
         }
         envyaml << node;
         fileout << envyaml.c_str();
-        fileout.close();
+        // fileout.close();
+        std::println("Finished writing to yaml file");
         return {};
     }
 
@@ -157,34 +161,45 @@ std::expected<void, std::string> FileLogger::logEnvironment(const Environment& e
     return writeToYamlFile(node, fname);
 }
 
-std::expected<void, std::string> FileLogger::logCheckpoint(const Checkpoint& checkpoint){
-    YAML::Node node;
-    node["timestamp"] = checkpoint.timestamp_;
-
-    YAML::Node carFactory, flowGenerators;
-
-    // Car Factory
-    static constexpr auto ctx = std::meta::access_context::current();
-    template for (constexpr std::meta::info mem : std::define_static_array(std::meta::nonstatic_data_members_of(^^CarFactoryState, ctx))){
-        carFactory[std::meta::identifier_of(mem)] = checkpoint.factoryState_.[:mem:];
-    }
-    node["car-factory"] = carFactory;
-
-    // Flow Generators
-    for (auto& [lane, flowGen] : checkpoint.flowStates_){
-        YAML::Node flowNode;
-        flowNode["lane"] = lane;
-        template for (constexpr std::meta::info mem : std::define_static_array(std::meta::nonstatic_data_members_of(^^FlowGeneratorState, ctx))){
-            flowNode[std::meta::identifier_of(mem)] = flowGen.[:mem:];
-        }
-        flowGenerators.push_back(flowNode);
-    }
-    node["flow-generators"] = flowGenerators;
+std::expected<void, std::string> FileLogger::logCheckpoints(std::vector<Checkpoint> cpoints){
+    std::expected<void, std::string> result;
+    std::println("Checkpoints: {}", cpoints.size());
+    for (auto checkpoint : cpoints){
+        YAML::Node node;
+        node["timestamp"] = checkpoint.timestamp_;
+        std::println("Logging checkpoints at t = {}", checkpoint.timestamp_);
+        YAML::Node carFactory, flowGenerators;
     
-    std::string fname = std::format("checkpoint_t={:.3f}.yml", checkpoint.timestamp_);
-    std::filesystem::path fpath = basepath_ / "checkpoints" / fname;
-    return writeToYamlFile(node, fpath);
-
+        // Car Factory
+        // static constexpr auto ctx = std::meta::access_context::current();
+        // template for (constexpr std::meta::info mem : std::define_static_array(std::meta::nonstatic_data_members_of(^^CarFactoryState, ctx))){
+        //     carFactory[std::meta::identifier_of(mem)] = checkpoint.factoryState_.[:mem:];
+        // }
+        std::println("Finsihed reflection");
+        node["car-factory"] = carFactory;
+    
+        // Flow Generators
+        // for (auto& [lane, flowGen] : checkpoint.flowStates_){
+        //     YAML::Node flowNode;
+        //     flowNode["lane"] = lane;
+        //     template for (constexpr std::meta::info mem : std::define_static_array(std::meta::nonstatic_data_members_of(^^FlowGeneratorState, ctx))){
+        //         flowNode[std::meta::identifier_of(mem)] = flowGen.[:mem:];
+        //     }
+        //     flowGenerators.push_back(flowNode);
+        // }
+        std::println("Finished reflection II");
+        node["flow-generators"] = flowGenerators;
+        
+        std::string fname = std::format("checkpoint_t={:.3f}.yml", checkpoint.timestamp_);
+        std::filesystem::path fpath = basepath_ / "checkpoints" / fname;
+        std::println("Writing to yaml file");
+        result = writeToYamlFile(node, fpath);
+        if (!result){
+            return result;
+        }
+        std::println("End of checkpoint loop for t = {}", checkpoint.timestamp_);
+    }
+    return {};
 }
 
 // INDIVIDUAL CAR BASED FILE LOGGER
@@ -375,6 +390,35 @@ std::expected<void, std::string> DBLogger::logEnvironment(const Environment& env
         return std::unexpected(std::format("Error adding lane segments to the database: {}", e.what()));
     }
     
+    return {};
+}
+
+std::expected<void, std::string> DBLogger::logCheckpoints(std::vector<Checkpoint> cpoints){
+    for (auto checkpoint : cpoints){
+        try
+        {
+            pqxx::connection connect(connectionStr_);
+            pqxx::work tx(connect);
+            const CarFactoryState& factory = checkpoint.factoryState_;
+
+            std::string query = std::format("INSERT INTO CarFactories (jobID, time, rng, aDist, bDist, cDist, pDist, nextCarId)\nVALUES ({}, {}, {}, {} {}, {}, {}, {})",
+                                jobid_, checkpoint.timestamp_, factory.rng_, factory.a_dist_, factory.b_dist_, factory.c_dist_, factory.p_dist_, factory.nextCarId_);
+            tx.exec(query);
+
+            // Is it ever possible to reflect on a struct, set its members to a database with a primary key annotation? 
+            for (const auto& [lane, fState] : checkpoint.flowStates_){
+                query = std::format("INSERT INTO flowGenerators (jobId, time, lane, genDist, v0Dist, vDesDist, genAttempts, rng)\n VALUES ({}, {}, {}, {}, {}, {}, {}, {})",
+                                    jobid_, checkpoint.timestamp_, lane, fState.distState_, fState.v0State_, fState.vDesState_, fState.numGens_, fState.rngState_);
+                tx.exec(query);
+            }
+
+            tx.commit();
+        }
+        catch(const std::exception& e)
+        {
+            return std::unexpected(std::format("Error adding Car Factory and Flow Generation states to the database: {}", e.what()));
+        }
+    }
     return {};
 }
 

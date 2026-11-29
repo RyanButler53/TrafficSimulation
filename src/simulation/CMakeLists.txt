@@ -13,6 +13,7 @@ set (SHARED_SRC
     highway.cpp
     strategy.cpp
     laneInfo.cpp
+    packetStream.cpp
     random.cpp)
 
 set (SETUP_SRC

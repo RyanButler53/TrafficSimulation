@@ -105,7 +105,7 @@ class CarLogger
      * @param checkpoint Checkpoint data to save
      * @return std::expected<void, std::string> Nothing on success, error message on failure
      */
-    virtual std::expected<void, std::string> logCheckpoint(const Checkpoint& checkpoint) = 0;
+    virtual std::expected<void, std::string> logCheckpoints(std::vector<Checkpoint> checkpoint) = 0;
 
      /**
       * @brief Streaming run function.  Reads data from the comms manager 
@@ -137,7 +137,7 @@ class FileLogger : public CarLogger {
 
     std::expected<void, std::string> logEnvironment(const Environment& env) override;
 
-    std::expected<void, std::string> logCheckpoint(const Checkpoint& checkpoint) override;
+    std::expected<void, std::string> logCheckpoints(std::vector<Checkpoint> checkpoint) override;
 };
 
 /**
@@ -217,7 +217,7 @@ class DBLogger : public CarLogger {
 
     std::expected<void, std::string> logEnvironment(const Environment& env) override;
 
-    std::expected<void, std::string> logCheckpoint(const Checkpoint& checkpoint) override { return {};}
+    std::expected<void, std::string> logCheckpoints(std::vector<Checkpoint> checkpoint) override;
 
 };
 
@@ -238,5 +238,5 @@ struct NullLogger : public CarLogger {
 
     std::expected<void, std::string> logEnvironment(const Environment& env) override {return {};}
 
-    std::expected<void, std::string> logCheckpoint(const Checkpoint& checkpoint) override {return {};};
+    std::expected<void, std::string> logCheckpoints(std::vector<Checkpoint> checkpoint) override {return {};};
 };

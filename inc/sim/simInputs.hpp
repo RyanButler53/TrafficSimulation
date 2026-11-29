@@ -26,6 +26,7 @@ struct SimulatorInputs {
     double dt_;                           ///< Delta timestep.
     int thinning_;                        ///< Frequency of writing out car snapshots. 
     std::string jobname_;                 ///< Name of the simulation job.
+    std::vector<double> checkpoints_;     ///< Timestamps to write a checkpoint out at
 
 };
 

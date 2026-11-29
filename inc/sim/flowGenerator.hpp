@@ -100,6 +100,13 @@ public:
     FlowGeneratorState getState() const;
 
     /**
+     * @brief Gets the Car factory state. 
+     * 
+     * @return CarFactoryState 
+     */
+    CarFactoryState factoryState() const;
+
+    /**
      * @brief Returns the position that cars are generated at
      * 
      * @return double x position in meters

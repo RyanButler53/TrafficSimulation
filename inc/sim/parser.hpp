@@ -37,6 +37,7 @@ class Parser {
     std::shared_ptr<CarLogger> logger_;     ///< Logger that records car data.
     std::shared_ptr<Highway> highway_;      ///< Highway the simulation runs on.
     double totaltime_;                      ///< Total simulation time.
+    std::vector<double> checkpoints_;       ///< Timestamps to write out a checkpoint
     double dt_;                             ///< Time step.
     int thinning_;                          ///< Logging thinning ratio. n thinning -> log every n timestamps
     uint64_t seed_;                         ///< Seed for rng. Used for Flow Generation

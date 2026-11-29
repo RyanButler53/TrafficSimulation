@@ -25,6 +25,7 @@ private:
     double totalTime_;                    ///< Total time that the simulation will run for
     double dt_;                           ///< Delta timestep.
     int thinning_;                        ///< Frequency of logging car snapshots. 
+    std::vector<double> checkpointTimes_; ///< Timestamps to write out a checkpoint
 
 
     const size_t maxMemory_ = 1024 * 1024; ///< Set the max memory the simulation can hold at 1 MB
@@ -33,6 +34,7 @@ private:
     // Store for logs. 
     std::vector<CarSnapshot> snapshots_; ///< Simulations internally stored snapshots of recent timesteps
     std::vector<CarData> cars_; ///< Simulations internally stored car metadata of recently generated cars
+    std::vector<Checkpoint> checkpoints_; ///< Checkpoints from checkpoint list
     size_t maxSnapshots_; ///< Maximum number of snapshots that can be stored before sending it to the logger
     size_t maxCars_; ///< Maximum number of car metadata structs that can be stored before logging
 

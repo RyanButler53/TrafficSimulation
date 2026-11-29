@@ -30,6 +30,9 @@ std::expected<void, std::string> Parser::parseGeneral(YAML::Node node) {
     thinning_ = std::max(ParseField<int>(node, "thinning").value_or(1), 1);
     highwayType_ = ParseField<std::string>(node, "highway-type").value_or("cpu");
 
+    // Checkpoints
+    checkpoints_ = ParseField<std::vector<double>>(node, "checkpoints").value_or({});
+
     auto jobname = ParseField<std::string>(node, "jobname");
     if (!jobname){
         return std::unexpected(jobname.error());
@@ -54,9 +57,7 @@ std::expected<void, std::string> Parser::parseGeneral(YAML::Node node) {
 }
 
 std::expected<void, std::string> Parser::parseCarFactory(YAML::Node cfg){
-    // if (!cfg){
-    //     return std::unexpected("Missing \"cars\" field in config file");
-    // }
+
     std::string drivertype = ParseField<std::string>(cfg, "driverType").value_or("Gipps");
 
     if (drivertype == "Gipps"){
@@ -148,7 +149,7 @@ std::expected<SimulatorInputs, std::string> ContinuousParser::parse() {
     return parseGeneral(cfg_["jobinfo"]).and_then([this](){return parseCarFactory(cfg_["cars"]);})
                          .and_then([this](){return parseHighway(cfg_["highway"]);})
                          .and_then([this](){return parseInitialState(cfg_["inital state"]);})
-                         .transform([this](){return SimulatorInputs{logger_, highway_, totaltime_, dt_, thinning_, jobname_};});
+                         .transform([this](){return SimulatorInputs{logger_, highway_, totaltime_, dt_, thinning_, jobname_, checkpoints_};});
 
 }
 

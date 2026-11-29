@@ -11,13 +11,15 @@
 
 #pragma once
 
-#include "compression.hpp"
+#include "logStructs.hpp"
+#include "checkpoint.hpp"
 
 enum class DataType : unsigned char {
     NO_DATA = 0,
     END_OF_DATA = 1,
     SNAPSHOT_DATA = 2,
-    CAR_DATA = 3
+    CAR_DATA = 3,
+    CHECKPOINT_DATA = 4
 };
 
 
@@ -69,6 +71,7 @@ class CarDataPacket : public DataPacket {
   
 using CarMetadataPacket = CarDataPacket<CarData>;
 using CarSnapshotPacket = CarDataPacket<CarSnapshot>;
+using CheckpointPacket  = CarDataPacket<Checkpoint>;
 
 /**
  * @brief Small struct to represent the end of data. 

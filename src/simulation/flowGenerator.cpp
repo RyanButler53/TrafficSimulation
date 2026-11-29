@@ -39,7 +39,7 @@ void FlowGenerator::restoreState(const FlowGeneratorState& state){
     vDesDist_ = std::make_shared<NormalDistribution>(state.vDesState_);
 }
 
-FlowGeneratorState FlowGenerator::getState() const{
+FlowGeneratorState FlowGenerator::getState() const {
     FlowGeneratorState s;
     s.distState_ = dist_->getState();
     s.v0State_ = v0Dist_->getState();
@@ -47,6 +47,10 @@ FlowGeneratorState FlowGenerator::getState() const{
     s.numGens_ = static_cast<int>(std::roundl(time_/dt_));
     s.rngState_ = rng_->getState();
     return s;
+}
+
+CarFactoryState FlowGenerator::factoryState() const {
+    return factory_->getState();
 }
 
 std::optional<Car> FlowGenerator::generateFlow(double rearPosition, double vlead){

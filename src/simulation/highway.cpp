@@ -280,3 +280,15 @@ Environment CpuHighway::environment() {
 void CpuHighway::addCar(Car&& c, size_t lane) {
     lanes_[lane].insert(std::move(c));
 }
+
+void CpuHighway::checkpoint(double t, std::vector<Checkpoint>& checkpoints){
+    Checkpoint c;
+    c.timestamp_ = t;
+    for (auto [lane, flow] : flowGenerators_){
+        c.flowStates_.push_back(std::make_pair(lane, flow.getState()));
+    }
+    // All flow generators share the same factory (with the same rng)
+    c.factoryState_ = flowGenerators_[0].second.factoryState();
+
+    checkpoints.push_back(c);
+}

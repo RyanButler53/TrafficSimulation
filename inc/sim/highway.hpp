@@ -40,6 +40,14 @@ struct Highway {
     virtual void log(double t, std::vector<CarSnapshot>& data) = 0;
 
     /**
+     * @brief Creates a checkpoint object with state of the car factories and flow generators.
+     * 
+     * @param t Timestamp to generate the checkpoint for
+     * @param checkpoints Vector of checkpoints to add to the endof 
+     */
+    virtual void checkpoint(double t, std::vector<Checkpoint>& checkpoints) = 0;
+
+    /**
      * @brief Returns the lane environment of the highway.
      * @return Environment struct containing lane info and flow rates
      */
@@ -137,6 +145,8 @@ class CpuHighway : public Highway {
     std::expected<std::vector<CarData>, std::string> update(double dt) override;
     
     void log(double t, std::vector<CarSnapshot>& data) override;
+
+    void checkpoint(double t, std::vector<Checkpoint>& checkpoint) override;
 
     Environment environment() override;
 

@@ -16,7 +16,7 @@
 #include <vector>
 
 /**
- * @brief Struct encapsulating the state of the FlowGenerator. 
+ * @brief Struct encapsulating the state oxf the FlowGenerator. 
  * 
  */
 struct FlowGeneratorState {

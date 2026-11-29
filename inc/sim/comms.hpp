@@ -11,16 +11,15 @@
 #pragma once
 #include "dataStructures/threadsafeQueue.hpp"
 #include "dataPacket.hpp"
-#include "compression.hpp"
+
 
 
 // Ends up being a very thin wrapper around the queue. But a good interface for MPI or TCP later...
 class CommunicationsManager
 {
-  private:
+    private:
 
     ThreadsafeQueue<DataPacket::ptr>queue_;
-    std::shared_ptr<Compressor> compressor_;
 
     /**
      * @brief Try to send the packet. 
@@ -48,13 +47,13 @@ class CommunicationsManager
      */
     virtual DataPacket::ptr recv(){
       return *(queue_.wait_and_pop());
-  }
+    }
 
 
-  public:
+    public:
 
-    CommunicationsManager(size_t n, CompressionType t):
-      queue_{n}, compressor_{Compressor::make(t)}{}
+    CommunicationsManager(size_t n):
+      queue_{n}{}
     ~CommunicationsManager() = default;
 
     /**
@@ -68,7 +67,6 @@ class CommunicationsManager
     bool trySend(std::vector<T>&& data){
 
       DataPacket::ptr pkt = std::make_shared<CarDataPacket<T>>(std::move(data));
-      pkt->compress(compressor_.get());
       return trySend(pkt);
     }
 
@@ -81,9 +79,7 @@ class CommunicationsManager
     template <typename T>
     void send(std::vector<T>&& data){
         DataPacket::ptr pkt = std::make_shared<CarDataPacket<T>>(std::move(data));
-
-      pkt->compress(compressor_.get());
-      send(pkt);
+        send(pkt);
     }
 
     /**
@@ -91,8 +87,8 @@ class CommunicationsManager
      * Called only once at the end of the simulation
      */
     void endOfData(){
-      DataPacket::ptr pkt = std::make_shared<EndOfData>();
-      send(pkt);
+        DataPacket::ptr pkt = std::make_shared<EndOfData>();
+        send(pkt);
     }
 
     /**
@@ -104,7 +100,6 @@ class CommunicationsManager
      */
     DataPacket::ptr getPacket(){
         DataPacket::ptr pkt = *(queue_.wait_and_pop());
-        pkt->decompress(compressor_.get());
         return pkt;
     }
 
