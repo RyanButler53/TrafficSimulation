@@ -42,9 +42,9 @@ std::expected<void, std::string> CarLogger::logPacket(DataPacket::ptr packet){
     template for (constexpr auto func : std::define_static_array(std::meta::members_of(^^CarLogger, std::meta::access_context::current()))) {
         if constexpr (std::meta::is_pure_virtual(func) && has_packet_type(func)) {
             if (pkt == packet_type_of(func)) {
-                this->[:func:](packet);
-                }
+                return this->[:func:](packet);
             }
+        }
     }
     return {};
 }

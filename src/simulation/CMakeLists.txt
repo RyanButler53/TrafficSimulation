@@ -23,7 +23,8 @@ set (SETUP_SRC
 
 set (SIMULATION_SRC
     logger.cpp
-    simulator.cpp)
+    simulator.cpp
+    packetStream.cpp)
 
 find_package(libpqxx CONFIG REQUIRED)
 
