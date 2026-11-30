@@ -6,7 +6,7 @@ jobinfo:
   time: 1500
   timestep: 1
   seed: 70
-  logtype: "null" # "file", "time-series", "test" or "db"
+  logtype: "null" # "file", "time-series", "null", "test" or "db"
   highway-type: "cpu" # "cpu", "kokkos" or "metal".
 
 # Driver Model

@@ -20,9 +20,9 @@
 #include <expected>
 #include "logStructs.hpp"
 #include "shared/environment.hpp"
+#include "dataPacket.hpp"
 
-// Comms for streaming based logging
-#include "comms.hpp"
+
 
 
 /**
@@ -38,29 +38,28 @@
 class CarLogger 
 {
 
-
-
-    protected:
-    
-
     public:
 
     CarLogger() = default;
     virtual ~CarLogger(){};
+
+    std::expected<void, std::string> logPacket(DataPacket::ptr packet);
 
     /**
      * @brief Writes the Car Snapshots to the file or database. Much slower as this hits 
      * the file system. This is called by the call operator to support streaming. 
      * 
      */
-    virtual std::expected<void, std::string> writeSnapshots(std::vector<CarSnapshot> snapshots) = 0; 
+    [[=PacketType::SNAPSHOT_DATA]]
+    virtual std::expected<void, std::string> writeSnapshots(DataPacket::ptr& snapshotPacket) = 0; 
 
     /**
      * @brief Writes Car Metadata to the file/database. 
      * 
      * @return std::expected<void, std::string> 
      */
-    virtual std::expected<void, std::string> writeCars(std::vector<CarData> cardata) = 0;
+    [[=PacketType::CAR_DATA]]
+    virtual std::expected<void, std::string>  writeCars(DataPacket::ptr& cardataPacket) = 0;
 
     /**
      * @brief Write the simulation stats to the database. Called by the simulation
@@ -91,14 +90,8 @@ class CarLogger
      */
     virtual std::expected<void, std::string> logEnvironment(const Environment& env) = 0;
 
-     /**
-      * @brief Streaming run function.  Reads data from the comms manager 
-     * and gets it to the appropriate file sink
-      * 
-      * @param comms Communications manager that has Data Packets coming off the queue. 
-      * @return std::expected<void, std::string> Nothing on success, string with each failure message on exit
-      */
-    std::expected<void, std::string> run(CommunicationsManager& comms);
+
+    // std::expected<void, std::string> run(CommunicationsManager& comms);
 };
 
 class FileLogger : public CarLogger {
@@ -113,7 +106,7 @@ class FileLogger : public CarLogger {
     ~FileLogger() = default;
 
     // Snapshots are different for individual car logging vs time series logging
-    std::expected<void, std::string> writeCars(std::vector<CarData> data) override;
+    std::expected<void, std::string> writeCars(DataPacket::ptr& cardataPacket) override;
 
     std::expected<void, std::string> writeStats(SimulationStats s) override;
 
@@ -139,7 +132,7 @@ class IndividualCarLogger : public FileLogger {
     public:
     using FileLogger::FileLogger;
 
-    std::expected<void, std::string> writeSnapshots(std::vector<CarSnapshot> snapshots) override;
+    std::expected<void, std::string> writeSnapshots(DataPacket::ptr& snapshots) override;
 
 };
 
@@ -151,7 +144,7 @@ class IndividualCarLogger : public FileLogger {
 struct TimeSeriesLogger : public FileLogger {
     using FileLogger::FileLogger;
 
-    std::expected<void, std::string> writeSnapshots(std::vector<CarSnapshot> snapshots) override;
+    std::expected<void, std::string> writeSnapshots(DataPacket::ptr& snapshots) override;
 
 };
 
@@ -188,16 +181,16 @@ class DBLogger : public CarLogger {
      * @param config Config file to use
      * @param followType Model Type (Gipps/IDM/...)
      * @param test True to use test db, false for prod DB
-     * @return std::expected<DBLogger*, std::string> 
+     * @return std::expected<std::unique_ptr<DBLogger>, std::string> 
      */
-    static std::expected<std::shared_ptr<DBLogger>, std::string> make(std::string jobname, std::string config, std::string followType, bool test);
+    static std::expected<std::unique_ptr<DBLogger>, std::string> make(std::string jobname, std::string config, std::string followType, bool test);
     ~DBLogger(){};
 
 
     // Overrides
-    std::expected<void, std::string> writeSnapshots(std::vector<CarSnapshot> snapshots) override;
+    std::expected<void, std::string> writeSnapshots(DataPacket::ptr& snapshots) override;
 
-    std::expected<void, std::string> writeCars(std::vector<CarData> data) override;
+    std::expected<void, std::string> writeCars(DataPacket::ptr& cardataPacket) override;
 
     std::expected<void, std::string> writeStats(SimulationStats s) override;
 
@@ -216,9 +209,9 @@ class DBLogger : public CarLogger {
  */
 struct NullLogger : public CarLogger {
     
-    std::expected<void, std::string> writeSnapshots(std::vector<CarSnapshot> snapshots) override {return {};}
+    std::expected<void, std::string> writeSnapshots(DataPacket::ptr& snapshots) override {return {};}
 
-    std::expected<void, std::string> writeCars(std::vector<CarData> data) override {return {};}
+    std::expected<void, std::string> writeCars(DataPacket::ptr& cardataPacket) override {return {};}
 
     std::expected<void, std::string> writeStats(SimulationStats s) override {return {};}
 

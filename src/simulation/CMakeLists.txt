@@ -23,7 +23,6 @@ set (SETUP_SRC
 
 set (SIMULATION_SRC
     logger.cpp
-    compression.cpp
     simulator.cpp)
 
 find_package(libpqxx CONFIG REQUIRED)

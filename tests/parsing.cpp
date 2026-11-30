@@ -65,7 +65,7 @@ TEST_F(ParsingTest, ParseMultiLane){
     ParserFactory parserFac(configfile);
     auto parser = parserFac.makeParser().and_then(std::mem_fn(&Parser::parse));
     ASSERT_TRUE(parser.has_value());
-    auto res = parser.value();
+    auto res = std::move(parser.value());
     ASSERT_DOUBLE_EQ(res.dt_, 1.0);
     ASSERT_EQ(res.totalTime_, 150);
     EXPECT_EQ(res.thinning_, 2);

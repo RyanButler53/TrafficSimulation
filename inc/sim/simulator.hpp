@@ -10,7 +10,6 @@
  */
 #pragma once
 
-#include "comms.hpp"
 #include "highway.hpp"
 #include "simInputs.hpp"
 #include <expected>
@@ -20,7 +19,7 @@ class Simulator
 {
 private:
 
-    std::shared_ptr<CarLogger> logger_;   ///< Logger that writes car data to its sink
+    std::unique_ptr<CarLogger> logger_;   ///< Logger that writes car data to its sink
     std::shared_ptr<Highway> highway_;    ///< Highway with all lanes set up. 
     double totalTime_;                    ///< Total time that the simulation will run for
     double dt_;                           ///< Delta timestep.
@@ -28,7 +27,7 @@ private:
 
 
     const size_t maxMemory_ = 1024 * 1024; ///< Set the max memory the simulation can hold at 1 MB
-    CommunicationsManager comms_; ///< Communications handler for sending data to the logger
+    // CommunicationsManager comms_; ///< Communications handler for sending data to the logger
 
     // Store for logs. 
     std::vector<CarSnapshot> snapshots_; ///< Simulations internally stored snapshots of recent timesteps

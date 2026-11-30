@@ -29,7 +29,7 @@ class EnvironmentComparison : public ::testing::Test {
         // TODO : Monads!
         std::expected<SimulatorInputs, std::string> parseResult = parserFac.makeParser().and_then(std::mem_fn(&Parser::parse));
         ASSERT_TRUE(parseResult.has_value()) << "Unable to parse config file: " << cfg << " " << parseResult.error();
-        SimulatorInputs inputs = parseResult.value();
+        SimulatorInputs inputs = std::move(parseResult.value());
         auto result = inputs.logger_->logEnvironment(inputs.highway_->environment());
         ASSERT_TRUE(result.has_value()) << "Unable to generate environment for config " << cfg << result.error();
     }

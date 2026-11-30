@@ -34,7 +34,7 @@ class Parser {
     YAML::Node cfg_;                        ///< Node for the main yaml file.
     std::filesystem::path configPath_;      ///< Path to the input config file.
     std::shared_ptr<CarFactory> factory_;   ///< Factory used to create cars.
-    std::shared_ptr<CarLogger> logger_;     ///< Logger that records car data.
+    std::unique_ptr<CarLogger> logger_;     ///< Logger that records car data.
     std::shared_ptr<Highway> highway_;      ///< Highway the simulation runs on.
     double totaltime_;                      ///< Total simulation time.
     double dt_;                             ///< Time step.
