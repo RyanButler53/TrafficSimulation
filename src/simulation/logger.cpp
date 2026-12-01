@@ -25,47 +25,28 @@
 
 namespace fs = std::filesystem;
 
-
-void CarLogger::partition(std::vector<CarSnapshot>&& snapshots, std::unordered_map<size_t, std::vector<CarSnapshot>>& partitions){
-    for (CarSnapshot& snapshot : snapshots){
-        size_t id = snapshot.id;
-        if (!partitions.contains(id)){
-            partitions[id] = {};
-        }
-        partitions[id].push_back(std::move(snapshot));
+namespace {
+    consteval bool has_packet_type(std::meta::info r) {
+        return !std::meta::annotations_of_with_type(r, ^^PacketType).empty();
     }
-    for (auto& [_, logs] : partitions){
-        std::ranges::sort(logs, [](const CarSnapshot& c1, const CarSnapshot& c2){return c1.t < c2.t;});
+    
+    consteval PacketType packet_type_of(std::meta::info r) {
+        return std::meta::extract<PacketType>( std::meta::annotations_of_with_type(r, ^^PacketType).front());
     }
 }
 
-// Main loop
-std::expected<void, std::string> CarLogger::run(CommunicationsManager& comms){
-    DataType messageType = DataType::NO_DATA;
-    std::expected<void, std::string> writeResult;
-    std::stringstream errorMsgs;
-    while (messageType != DataType::END_OF_DATA){
-        DataPacket::ptr packet = comms.getPacket();
-        if (auto pkt = std::dynamic_pointer_cast<CarMetadataPacket>(packet)){
-            messageType = DataType::CAR_DATA;
-            writeResult = writeCars(pkt->moveData());
-        } else if (auto pkt = std::dynamic_pointer_cast<CarSnapshotPacket>(packet)){
-            messageType = DataType::SNAPSHOT_DATA;
-            writeResult = writeSnapshots(pkt->moveData());
-        } else if (auto pkt = std::dynamic_pointer_cast<CheckpointPacket>(packet)){
-            messageType = DataType::CHECKPOINT_DATA;
-            writeResult = logCheckpoints(pkt->moveData());
-        } else if (auto pkt = std::dynamic_pointer_cast<EndOfData>(packet)){
-            messageType = DataType::END_OF_DATA;
-        }
-
-        if (!writeResult.has_value()){
-           errorMsgs << writeResult.error() << "\n";
+std::expected<void, std::string> CarLogger::logPacket(DataPacket::ptr packet){
+    // Need to figure out what to downcast it as
+    PacketType pkt = packet->packetType();
+    std::expected<void, std::string> result;
+    template for (constexpr auto func : std::define_static_array(std::meta::members_of(^^CarLogger, std::meta::access_context::current()))) {
+        if constexpr (std::meta::is_pure_virtual(func) && has_packet_type(func)) {
+            if (pkt == packet_type_of(func)) {
+                return this->[:func:](packet);
+            }
         }
     }
-
-    std::string errMsg = errorMsgs.str();
-    return errMsg.empty() ? std::expected<void, std::string>() : std::unexpected(errMsg);
+    return {};
 }
 
 // FILE LOGGER
@@ -97,7 +78,10 @@ std::expected<void, std::string> FileLogger::writeStats(SimulationStats s) {
     return {};
 }
 
-std::expected<void, std::string> FileLogger::writeCars(std::vector<CarData> data){
+std::expected<void, std::string> FileLogger::writeCars(DataPacket::ptr& carPacket){
+
+    std::vector<CarData> data = dynamic_cast<CarMetadataPacket*>(carPacket.get())->moveData();
+
     fs::path fname = basepath_ / fs::path("car_stats.csv");
     std::ranges::sort(data, [](const CarData& c1, const CarData& c2){return c1.id < c2.id;});
     if(!fs::exists(fname)){
@@ -203,11 +187,12 @@ std::expected<void, std::string> FileLogger::logCheckpoints(std::vector<Checkpoi
 }
 
 // INDIVIDUAL CAR BASED FILE LOGGER
-std::expected<void, std::string> IndividualCarLogger::writeSnapshots(std::vector<CarSnapshot> snapshots){
+std::expected<void, std::string> IndividualCarLogger::writeSnapshots(DataPacket::ptr& snapshotPacket){
+
+    std::vector<CarSnapshot> snapshots = dynamic_cast<CarSnapshotPacket*>(snapshotPacket.get())->moveData();
 
     std::unordered_map<size_t, std::vector<CarSnapshot>> byCar;
     partition(std::move(snapshots), byCar);
-    size_t n = byCar.size();
     for (const auto& [i, cars] : byCar){
         // If file doesn't exist, make it
         fs::path fname = basePath() / fs::path("car" + std::to_string(i) + ".csv");
@@ -225,8 +210,23 @@ std::expected<void, std::string> IndividualCarLogger::writeSnapshots(std::vector
     return {};
 }
 
+void IndividualCarLogger::partition(std::vector<CarSnapshot>&& snapshots, std::unordered_map<size_t, std::vector<CarSnapshot>>& partitions){
+    for (CarSnapshot& snapshot : snapshots){
+        size_t id = snapshot.id;
+        if (!partitions.contains(id)){
+            partitions[id] = {};
+        }
+        partitions[id].push_back(std::move(snapshot));
+    }
+    for (auto& [_, logs] : partitions){
+        std::ranges::sort(logs, [](const CarSnapshot& c1, const CarSnapshot& c2){return c1.t < c2.t;});
+    }
+}
+
 // FILE TIME SERIES LOGGER
-std::expected<void, std::string> TimeSeriesLogger::writeSnapshots(std::vector<CarSnapshot> snapshots) {
+std::expected<void, std::string> TimeSeriesLogger::writeSnapshots(DataPacket::ptr& snapshotPacket) {
+
+    std::vector<CarSnapshot> snapshots = dynamic_cast<CarSnapshotPacket*>(snapshotPacket.get())->moveData();
 
     // All snapshots coming from the comms library as a block with many timestamps together
     // Split into segments and write to disk
@@ -269,7 +269,7 @@ DBLogger::DBLogger(std::string jobname, std::string config, bool test):
     }
 }
 
-std::expected<std::shared_ptr<DBLogger>, std::string> DBLogger::make(std::string jobname, std::string config, std::string followType, bool test){
+std::expected<std::unique_ptr<DBLogger>, std::string> DBLogger::make(std::string jobname, std::string config, std::string followType, bool test){
     DBLogger* logger = new DBLogger(jobname, config, test);
     auto init = Database::initDB(test);
     if (!init){return std::unexpected("Error initializing database: " + init.error());}
@@ -284,7 +284,7 @@ std::expected<std::shared_ptr<DBLogger>, std::string> DBLogger::make(std::string
         if (!res.empty()){
             return std::unexpected(std::format("Job with provided jobname {} already exists! Submit job with a different job name", jobname));
         }
-        // Read in entire config file (1KB) into memory and store in database
+        // Read in entire config file (<1KB) into memory and store in database
         std::ifstream cfgin(config);
         size_t n = std::filesystem::file_size(config);
         std::string inputfile;
@@ -298,10 +298,12 @@ std::expected<std::shared_ptr<DBLogger>, std::string> DBLogger::make(std::string
     } catch(const std::exception& e) {
         std::unexpected(std::format("Error setting up database: {}",e.what()));
     }
-    return std::shared_ptr<DBLogger>(logger);
+    return std::unique_ptr<DBLogger>(logger);
 }
 
- std::expected<void, std::string> DBLogger::writeSnapshots(std::vector<CarSnapshot> snapshots) {
+ std::expected<void, std::string> DBLogger::writeSnapshots(DataPacket::ptr& snapshotPacket) {
+
+    std::vector<CarSnapshot> snapshots = dynamic_cast<CarSnapshotPacket*>(snapshotPacket.get())->moveData();
 
     if (snapshots.empty()){
         return std::unexpected("No cars!");
@@ -322,9 +324,11 @@ std::expected<std::shared_ptr<DBLogger>, std::string> DBLogger::make(std::string
     return {};
 }
 
-std::expected<void, std::string> DBLogger::writeCars(std::vector<CarData> cars) {
+std::expected<void, std::string> DBLogger::writeCars(DataPacket::ptr& carPacket) {
+
+    std::vector<CarData> cars = dynamic_cast<CarMetadataPacket*>(carPacket.get())->moveData();
+
     pqxx::connection connect(connectionStr_);
-    // Add rows for all the new cars seen. This breaks when splitting up writing into 2 or more steps
     try {
         pqxx::work tx(connect);
         for (CarData& cdata : cars){

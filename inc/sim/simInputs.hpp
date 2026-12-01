@@ -20,7 +20,7 @@
  * 
  */
 struct SimulatorInputs {
-    std::shared_ptr<CarLogger> logger_;   ///< Logger that writes car data to its sink
+    std::unique_ptr<CarLogger> logger_;   ///< Logger that writes car data to its sink
     std::shared_ptr<Highway> highway_;    ///< Highway with all lanes set up. 
     double totalTime_;                    ///< Total time that the simulation will run for
     double dt_;                           ///< Delta timestep.

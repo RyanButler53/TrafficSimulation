@@ -45,13 +45,13 @@ std::expected<void, std::string> Parser::parseGeneral(YAML::Node node) {
     std::string drivertype = ParseField<std::string>(node, "driverType").value_or("Gipps");
 
     if (logtype == "db" or logtype == "test"){
-        return DBLogger::make(jobname_, configPath_, drivertype, logtype == "test").transform([this](std::shared_ptr<DBLogger> log){logger_ = log;});
+        return DBLogger::make(jobname_, configPath_, drivertype, logtype == "test").transform([this](std::unique_ptr<DBLogger> log){logger_ = std::move(log);});
     } else if (logtype == "time-series"){
-        logger_ = std::make_shared<TimeSeriesLogger>(logdir, configPath_);
+        logger_ = std::make_unique<TimeSeriesLogger>(logdir, configPath_);
     } else if (logtype == "file") {
-        logger_ = std::make_shared<IndividualCarLogger>(logdir, configPath_);
+        logger_ = std::make_unique<IndividualCarLogger>(logdir, configPath_);
     } else {
-        logger_ = std::make_shared<NullLogger>();
+        logger_ = std::make_unique<NullLogger>();
     }
     return {};
 }
@@ -149,7 +149,7 @@ std::expected<SimulatorInputs, std::string> ContinuousParser::parse() {
     return parseGeneral(cfg_["jobinfo"]).and_then([this](){return parseCarFactory(cfg_["cars"]);})
                          .and_then([this](){return parseHighway(cfg_["highway"]);})
                          .and_then([this](){return parseInitialState(cfg_["inital state"]);})
-                         .transform([this](){return SimulatorInputs{logger_, highway_, totaltime_, dt_, thinning_, jobname_, checkpoints_};});
+                         .transform([this](){return SimulatorInputs{std::move(logger_), highway_, totaltime_, dt_, thinning_, jobname_, checkpoints_};});
 
 }
 
@@ -226,7 +226,7 @@ std::expected<SimulatorInputs, std::string> CheckpointedParser::parse() {
         return prevNode.and_then([this](YAML::Node prev){return parseCarFactory(prev["cars"]);})
                          .and_then([this, prevConfig](){return parseHighway(prevConfig["highway"]);})
                          .and_then([this, prevConfig](){return parseInitialState(cfg_["jobinfo"]["previous"]);})
-                         .transform([this](){return SimulatorInputs{logger_, highway_, totaltime_, dt_, thinning_, jobname_};});
+                         .transform([this](){return SimulatorInputs{std::move(logger_), highway_, totaltime_, dt_, thinning_, jobname_};});
     }
     
 }

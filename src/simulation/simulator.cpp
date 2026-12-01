@@ -18,11 +18,11 @@
 #include "sim/simulator.hpp"
 #include "sim/parser.hpp"
 #include "sim/parserFactory.hpp"
+#include "sim/packetStream.hpp"
 
 
-Simulator::Simulator(SimulatorInputs input): logger_{input.logger_},
-    highway_{input.highway_}, totalTime_{input.totalTime_}, dt_{input.dt_}, thinning_{input.thinning_},
-    comms_{10, CompressionType::UNCOMPRESSED}, checkpointTimes_{input.checkpoints_}{
+Simulator::Simulator(SimulatorInputs input): logger_{std::move(input.logger_)},
+    highway_{input.highway_}, totalTime_{input.totalTime_}, dt_{input.dt_}, thinning_{input.thinning_}, checkpointTimes_{input.checkpoints_}{
 
         // Resize vectors to have a maximum memory to stay under the limit 
         size_t snapshotMem = maxMemory_ * 0.9;
@@ -39,9 +39,7 @@ std::function<std::string(std::string)> Simulator::errorFunc(std::string prefix)
 std::expected<void, std::string> Simulator::mainLoop(){
 
     // Logger
-    std::future<std::expected<void, std::string>> logResult =  std::async(std::launch::async, [this](){
-        return logger_->run(comms_);
-    });
+    PacketStream comms(10, std::move(logger_)); // ctor launches the second thread
     auto start = std::chrono::steady_clock::now();
     double t = 0.0;
     long timesteps = 0;
@@ -69,9 +67,9 @@ std::expected<void, std::string> Simulator::mainLoop(){
 
         // At 90% memory capacity, send to the logging thread
         if (snapshots_.size() > 0.9 * maxSnapshots_){
-            comms_.send(std::move(cars_));
+            comms.send(std::move(cars_));
             cars_.clear();
-            comms_.send(std::move(snapshots_));
+            comms.send(std::move(snapshots_));
             snapshots_.clear();
             comms_.send(std::move(checkpoints_));
             checkpoints_.clear();
@@ -80,28 +78,29 @@ std::expected<void, std::string> Simulator::mainLoop(){
     // Always make a checkpoint on the LAST step of the simulation for error purposes. 
     highway_->checkpoint(t, checkpoints_);
 
-
-    comms_.send(std::move(checkpoints_));
-    comms_.send(std::move(cars_));
-    comms_.send(std::move(snapshots_));
+    comms.send(std::move(checkpoints_));
+    comms.send(std::move(cars_));
+    comms.send(std::move(snapshots_));
     checkpoints_.clear();
     cars_.clear();
     snapshots_.clear();
-    comms_.endOfData();
-    std::println("end of data");
+
     // One time end-of-simulation sends. 
     simStatus = simStatus.transform_error(Simulator::errorFunc(std::format("simulating error at t = {:4f}", t)));
     auto end = std::chrono::steady_clock::now();
     long ms = std::chrono::duration_cast<std::chrono::microseconds>((end - start)).count();
-    std::println("finished sim");
+
+    // Finish waiting for logging to finish
+    auto logStatus = comms.completeStream().transform_error(Simulator::errorFunc("logging data"));
+
+    //Pass logger ownership back to the simulator. Can we combine this with the previous call to prevent forgetting this step? 
+    logger_ = std::move(comms.logger());
+
     SimulationStats stats{double(ms / 1000000.0)};
     auto statsStatus = logger_->writeStats(stats).transform_error(Simulator::errorFunc("writing stats"));
 
     auto envStatus = logger_->logEnvironment(highway_->environment()).transform_error(Simulator::errorFunc("writing environment"));
 
-    // wait for logger
-    auto logStatus = logResult.get().transform_error(Simulator::errorFunc("logging data"));
-    std::println("Logging the rest of the end of data");
     std::string errmsg  = simStatus.error_or("") + statsStatus.error_or("") + envStatus.error_or("") + logStatus.error_or("");
     return (errmsg.empty()) ? std::expected<void, std::string>{} : std::unexpected(errmsg);
 }
@@ -119,6 +118,6 @@ std::expected<void, std::string> Traffic::Simulate(std::string configfile){
     ParserFactory parserFac(configfile);
     return parserFac.makeParser()
                     .and_then(std::mem_fn(&Parser::parse)) // this hits a DB. 
-                    .and_then([](SimulatorInputs inputs){return Simulator(inputs).run();});
+                    .and_then([](SimulatorInputs inputs){return Simulator(std::move(inputs)).run();});
 
 }

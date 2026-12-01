@@ -41,7 +41,7 @@ class Job {
      * @param inputs Simulator inputs for the corresponding job
      * @param id Job id. Assigned by the Job Manager
      */
-    Job(const SimulatorInputs& inputs, uint32_t id):inputs_{inputs}, id_{id}{}
+    Job(SimulatorInputs inputs, uint32_t id):inputs_{std::move(inputs)}, id_{id}{}
 
     /**
      * @brief Call operator. Runs the job

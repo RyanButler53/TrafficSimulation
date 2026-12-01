@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <meta>
 #include "logStructs.hpp"
 #include "checkpoint.hpp"
 
@@ -25,48 +26,32 @@ enum class DataType : unsigned char {
 
 struct DataPacket {
 
-  
-    using ptr = std::shared_ptr<DataPacket>;
+    using ptr = std::unique_ptr<DataPacket>;
 
-    /**
-     * @brief Compresses the packet. Called before pushing to the queue
-     * 
-     * @param compressor Compressor object to forward to compress. 
-     */
-    virtual void compress(Compressor* compressor) = 0;
-
-    /**
-     * @brief Decompresses the packet. Called after popping from the queue. 
-     * 
-     * @param compressor Compressor object to forward to decompress
-     */
-    virtual void decompress(Compressor* compressor) = 0;
+    virtual PacketType packetType() const = 0;
 
 };
 
 template <typename Data_t>
 class CarDataPacket : public DataPacket {
 
-    std::vector<Data_t> cars_; /// Vector of data for all the cars in the data packet
-    std::vector<std::byte> compressed_; ///< Compressed bytes
-    size_t compressedSize_; ///< Size of compressed data
-    size_t originalSize_; ///< Original size of the data
-
+    std::vector<Data_t> data_; /// Vector of data for all the underlying data
+    PacketType dType_;
     public:
 
     CarDataPacket() = default;
-    CarDataPacket(std::vector<Data_t>&& cars):cars_{std::move(cars)}{}
+    CarDataPacket(std::vector<Data_t>&& cars):
+        data_{std::move(cars)},
+        dType_{std::meta::extract<PacketType>(std::meta::annotations_of_with_type(^^Data_t, ^^PacketType)[0])}{}
   
-    void compress(Compressor* compressor) override;
-  
-    void decompress(Compressor* compressor) override;
-
     /**
      * @brief Moves the data to the caller
      * 
      * @return std::vector<Data_t>&& rvalue reference to the underlying data. 
      */
-    std::vector<Data_t>&& moveData(){return std::move(cars_);}
+    std::vector<Data_t>&& moveData(){return std::move(data_);}
+
+    PacketType packetType() const override {return dType_;}
 };
   
 using CarMetadataPacket = CarDataPacket<CarData>;
@@ -79,24 +64,5 @@ using CheckpointPacket  = CarDataPacket<Checkpoint>;
  */
 struct EndOfData : public DataPacket {
 
-    void compress(Compressor* compressor) override{}
-
-    void decompress(Compressor* compressor) override{}
+    PacketType packetType() const override {return PacketType::END_OF_DATA;}
 };
-
-// Car Data Packet
-template <typename Data_t>
-void CarDataPacket<Data_t>::compress(Compressor* compressor) {
-    // Compressed size may be available via the compression algorithm;
-    compressed_.resize(cars_.size() * sizeof(Data_t));
-    originalSize_ = cars_.size();
-    compressedSize_ = compressor->compress(std::move(cars_), compressed_.data());
-    cars_.clear();
-}
-
-template <typename Data_t>
-void CarDataPacket<Data_t>::decompress(Compressor* compressor){ 
-    cars_.resize(originalSize_);
-    compressor->decompress(compressed_.data(), compressedSize_, cars_);
-    compressed_.clear();
-}
