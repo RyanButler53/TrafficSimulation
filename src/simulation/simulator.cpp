@@ -68,10 +68,10 @@ std::expected<void, std::string> Simulator::mainLoop(){
         // At 90% memory capacity, send to the logging thread
         if (snapshots_.size() > 0.9 * maxSnapshots_){
             comms.send(std::move(cars_));
-            cars_.clear();
             comms.send(std::move(snapshots_));
+            comms.send(std::move(checkpoints_));
+            cars_.clear();
             snapshots_.clear();
-            comms_.send(std::move(checkpoints_));
             checkpoints_.clear();
         }
     }

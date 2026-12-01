@@ -14,5 +14,6 @@ enum class PacketType : unsigned char {
     NO_DATA = 0,
     END_OF_DATA = 1,
     SNAPSHOT_DATA = 2,
-    CAR_DATA = 3
+    CAR_DATA = 3,
+    CHECKPOINT_DATA = 4
 };

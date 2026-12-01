@@ -112,7 +112,7 @@ void configToFile(YAML::Node cfg, std::string fname){
 
 
 void clearDB() {
-    Database::clearDB(true);
+    auto _ = Database::clearDB(true);
 }
 
 

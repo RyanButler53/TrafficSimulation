@@ -145,7 +145,9 @@ std::expected<void, std::string> FileLogger::logEnvironment(const Environment& e
     return writeToYamlFile(node, fname);
 }
 
-std::expected<void, std::string> FileLogger::logCheckpoints(std::vector<Checkpoint> cpoints){
+std::expected<void, std::string> FileLogger::logCheckpoints(DataPacket::ptr& checkpointPacket){
+    std::vector<Checkpoint> cpoints = dynamic_cast<CheckpointPacket*>(checkpointPacket.get())->moveData();
+
     std::expected<void, std::string> result;
     std::println("Checkpoints: {}", cpoints.size());
     for (auto checkpoint : cpoints){
@@ -397,7 +399,10 @@ std::expected<void, std::string> DBLogger::logEnvironment(const Environment& env
     return {};
 }
 
-std::expected<void, std::string> DBLogger::logCheckpoints(std::vector<Checkpoint> cpoints){
+std::expected<void, std::string> DBLogger::logCheckpoints(DataPacket::ptr& checkpointPacket){
+
+    std::vector<Checkpoint> cpoints = dynamic_cast<CheckpointPacket*>(checkpointPacket.get())->moveData();
+
     for (auto checkpoint : cpoints){
         try
         {

@@ -63,6 +63,17 @@ class CarLogger
     virtual std::expected<void, std::string>  writeCars(DataPacket::ptr& cardataPacket) = 0;
 
     /**
+     * @brief Writes a single checkpoint out to the sink. 
+     * @detail For files, this is a yaml file and for databases this is a row in the checkpoint table
+     * 
+     * 
+     * @param checkpoint Checkpoint data to save
+     * @return std::expected<void, std::string> Nothing on success, error message on failure
+     */
+    [[=PacketType::CHECKPOINT_DATA]]
+    virtual std::expected<void, std::string> logCheckpoints(DataPacket::ptr& checkpointPacket) = 0;
+
+    /**
      * @brief Write the simulation stats to the database. Called by the simulation
      * 
      * @param s 
@@ -91,15 +102,7 @@ class CarLogger
      */
     virtual std::expected<void, std::string> logEnvironment(const Environment& env) = 0;
 
-    /**
-     * @brief Writes a single checkpoint out to the sink. 
-     * @detail For files, this is a yaml file and for databases this is a row in the checkpoint table
-     * 
-     * 
-     * @param checkpoint Checkpoint data to save
-     * @return std::expected<void, std::string> Nothing on success, error message on failure
-     */
-    virtual std::expected<void, std::string> logCheckpoints(std::vector<Checkpoint> checkpoint) = 0;
+
 
 };
 
@@ -123,7 +126,7 @@ class FileLogger : public CarLogger {
 
     std::expected<void, std::string> logEnvironment(const Environment& env) override;
 
-    std::expected<void, std::string> logCheckpoints(std::vector<Checkpoint> checkpoint) override;
+    std::expected<void, std::string> logCheckpoints(DataPacket::ptr& checkpointPacket) override;
 };
 
 /**
@@ -211,7 +214,7 @@ class DBLogger : public CarLogger {
 
     std::expected<void, std::string> logEnvironment(const Environment& env) override;
 
-    std::expected<void, std::string> logCheckpoints(std::vector<Checkpoint> checkpoint) override;
+    std::expected<void, std::string> logCheckpoints(DataPacket::ptr& checkpointPacket) override;
 
 };
 
@@ -222,15 +225,15 @@ class DBLogger : public CarLogger {
  */
 struct NullLogger : public CarLogger {
     
-    std::expected<void, std::string> writeSnapshots(DataPacket::ptr& snapshots) override {return {};}
+    std::expected<void, std::string> writeSnapshots(DataPacket::ptr& ) override {return {};}
 
-    std::expected<void, std::string> writeCars(DataPacket::ptr& cardataPacket) override {return {};}
+    std::expected<void, std::string> writeCars(DataPacket::ptr& ) override {return {};}
 
-    std::expected<void, std::string> writeStats(SimulationStats s) override {return {};}
+    std::expected<void, std::string> writeStats(SimulationStats ) override {return {};}
 
     std::expected<void, std::string> logFailure(std::string message) override;
 
-    std::expected<void, std::string> logEnvironment(const Environment& env) override {return {};}
+    std::expected<void, std::string> logEnvironment(const Environment& ) override {return {};}
 
-    std::expected<void, std::string> logCheckpoints(std::vector<Checkpoint> checkpoint) override {return {};};
+    std::expected<void, std::string> logCheckpoints(DataPacket::ptr&) override {return {};};
 };

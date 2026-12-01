@@ -14,6 +14,7 @@
 #include "shared/reflectionUtil.hpp"
 #include <string>
 #include <vector>
+#include "packetTypes.hpp"
 
 /**
  * @brief Struct encapsulating the state oxf the FlowGenerator. 
@@ -52,7 +53,7 @@ struct CarFactoryState {
  * @brief Represents a snapshot of time of the entire state of the components of the system (not cars)
  * @details Contains data required to restore the state of rng in Car Factory and RNG 
  */
-struct Checkpoint {
+struct [[=PacketType::CHECKPOINT_DATA]] Checkpoint {
     double timestamp_; ///< Timestamp the checkpoint represents.
     
     CarFactoryState factoryState_;  ///< State of the Car Factory 

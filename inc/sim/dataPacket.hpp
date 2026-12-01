@@ -15,15 +15,6 @@
 #include "logStructs.hpp"
 #include "checkpoint.hpp"
 
-enum class DataType : unsigned char {
-    NO_DATA = 0,
-    END_OF_DATA = 1,
-    SNAPSHOT_DATA = 2,
-    CAR_DATA = 3,
-    CHECKPOINT_DATA = 4
-};
-
-
 struct DataPacket {
 
     using ptr = std::unique_ptr<DataPacket>;
