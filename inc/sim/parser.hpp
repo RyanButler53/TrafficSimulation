@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <memory>
 #include <expected>
+#include <print>
 
 #include <yaml-cpp/yaml.h>
 #include "strategy.hpp"
@@ -28,7 +29,6 @@
  */
 class Parser {
 
-    std::string highwayType_;                ///< Parallel highway backend
 
     protected:
     YAML::Node cfg_;                        ///< Node for the main yaml file.
@@ -42,6 +42,7 @@ class Parser {
     int thinning_;                          ///< Logging thinning ratio. n thinning -> log every n timestamps
     uint64_t seed_;                         ///< Seed for rng. Used for Flow Generation
     std::string jobname_;                   ///< Name of the simulation job.
+    std::string highwayType_;               ///< Parallel highway backend
 
 
     // Template Utility functions of parsing algorithm
@@ -52,7 +53,7 @@ class Parser {
      * @post Logger member var has been initialized after this
      * @return Nothing on success, error string on error 
      */
-    std::expected<void, std::string> parseGeneral(YAML::Node node);
+    virtual std::expected<void, std::string> parseGeneral(YAML::Node node);
 
     /**
      * @brief Parses the Car Factory. Can be either Gipps or Intelligent
@@ -74,14 +75,18 @@ class Parser {
      */
     std::expected<void, std::string> parseHighway(YAML::Node highwayParams);
 
+    std::expected<void, std::string> parseJobName(YAML::Node jobinfo);
+
+    std::expected<void, std::string> parseLogger(YAML::Node jobinfo);
+
     /**
      * @brief Parses the initial state of the simulation. Builds the cars and puts them on the highway
      * at the initial timestamp
      * 
-     * @param initialState 
+     * @param prevJobData Previous job data node. Found in the current job's data. 
      * @return std::expected<void, std::string> 
      */
-    virtual std::expected<void, std::string> parseInitialState(YAML::Node initialState) = 0;
+    virtual std::expected<void, std::string> parseInitialState(YAML::Node prevJobData) = 0;
 
     /**
      * @brief Parses an individual field from the YAML node with a specified type. 
@@ -96,7 +101,7 @@ class Parser {
         if (!node){
             return std::unexpected("Nullptr node");
         } else if (!node[key]){
-            return std::unexpected("Field not present");
+            return std::unexpected(std::format("Field {} not present", key));
         }
         try {
             return node[key].as<T>();
@@ -167,11 +172,17 @@ class CheckpointedParser : public Parser {
     std::expected<YAML::Node, std::string> getPreviousConfig(YAML::Node jobinfo);
 
     static std::expected<YAML::Node, std::string> findYamlFile(std::string filepath);
-
     static std::expected<YAML::Node, std::string> findYamlDatabase(std::string jobname, bool useTestDB);
 
-    /// @brief The logging type of the previous job
-    std::string previousConfigType_;
+    template <typename T>
+    static std::expected<T, std::string> parseWithBackup(YAML::Node primary, YAML::Node secondary, std::string key){
+        return ParseField<T>(primary, key).or_else([secondary, key](auto){return ParseField<T>(secondary, key);});
+    }
+
+    std::string previousConfigType_; ///< The logging type of the previous job
+    double initialTimestamp_; ///< Initial timestamp
+
+    std::expected<void, std::string> parseGeneral(YAML::Node prevCfg) override;
 
     public:
     using Parser::Parser;

@@ -265,6 +265,46 @@ std::expected<Environment, std::string> DBReader::queryEnvironment(std::string j
     }
 }
 
+std::expected<Checkpoint, std::string> DBReader::queryCheckpoint(std::string jobname, double t){
+    auto connect = getConnection(connectionStr_);
+
+    // Log warning message here if size is not exactly 1
+    Checkpoint check;
+    std::string factoryQuery = std::format("SELECT rng, aDist, bDist, cDist, pDist, nextCarId, FROM carFactories INNER JOIN TrafficJobs ON TrafficJobs.jobID = carFactories.jobID WHERE TrafficJobs.jobname = '{}' AND carFactories.time = '{}'", jobname, t);
+    std::string flowQuery =  std::format("SELECT lane, x, genDist, v0Dist, vDesDist, genAttempts, rng FROM flowGenerators INNER JOIN TrafficJobs ON TrafficJobs.JobID = flowGenerators.jobID WHERE TrafficJobs.jobname = '{}' and flowGenerators.time = '{}'", jobname, t);
+    pqxx::work tx{*connect};
+
+    try {
+        // Car Factory
+        pqxx::row factory = tx.exec(factoryQuery).one_row();
+        check.factoryState_.a_dist_ = factory["aDist"].as<double>();
+        check.factoryState_.b_dist_ = factory["bDist"].as<double>();
+        check.factoryState_.c_dist_ = factory["cDist"].as<double>();
+        check.factoryState_.p_dist_ = factory["pDist"].as<double>();
+        check.factoryState_.nextCarId_ = factory["nextCarId"].as<size_t>();
+        check.factoryState_.rng_ = factory["rng"].as<uint64_t>();
+
+        // Flow Generator;
+        pqxx::result flows = tx.exec(flowQuery);
+        for (const pqxx::row& r : flows){
+            FlowGeneratorState state;
+            state.distState_ = r["genDist"].as<std::string>();
+            state.v0State_ = r["v0Dist"].as<std::string>();
+            state.vDesState_ = r["vDesDist"].as<std::string>();
+            state.rngState_ = r["rng"].as<uint64_t>();
+            state.numGens_ = r["genAttempts"].as<int>();
+
+            size_t lane = r["lane"].as<size_t>();
+            double position = r["x"].as<size_t>();
+            check.flowStates_.insert({std::make_pair(lane, position), state});
+        }
+    } catch(const std::exception& e)  {
+        return std::unexpected(std::format("Error querying for Car Factory checkpoint: {}",e.what() ));
+    }
+    check.timestamp_ = t;
+    return check;
+}
+
 std::expected<std::vector<int>, std::string> DBReader::getJobId(std::string jobname) {
     
     auto connect = getConnection(connectionStr_);
@@ -294,7 +334,7 @@ DBResponse DBReader::deleteJob(std::string jobname){
                 auto connect = getConnection(connectionStr_);
                 if (!connect){return std::unexpected(connect.error());}
                 pqxx::work tx{*connect};
-                for (std::string table : {"snapshotData", "CarData", "laneSegments", "environment", "TrafficJobs"}){
+                for (std::string table : {"snapshotData", "CarData", "laneSegments", "environment", "TrafficJobs", "flowGenerators", "carFactories"}){
                     std::string querystr = std::format("DELETE FROM {} WHERE jobid = '{}'", table, id);
                     tx.exec(querystr);
                 }

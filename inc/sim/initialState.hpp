@@ -41,6 +41,12 @@ class InitialStateGenerator {
      * if a car is out of bounds or if two cars overlap. 
      */
     virtual std::expected<void, std::string> populateHighway(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) = 0;
+
+    /**
+     * @brief Sets the underlying RNG for the Car Factory and all Flow Generators. 
+     * 
+     */
+    // virtual std::expected<void, std::string> setRng(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) = 0;
 };
 
 /**
@@ -75,6 +81,14 @@ namespace FileState {
     // Utility to parse car metadata.csv
     std::expected<std::unordered_map<size_t, Metadata>, std::string> getCarMetadata(std::filesystem::path csv, std::unordered_set<size_t>&& ids);
 
+    // Utility to parse checkpoint.yml files
+    // What actually needs to come out of the checkpoints? Need CarFactory state, Map of Flow Generator states keyed on x, l
+    CarFactoryState getCarFactoryState(std::string path);
+
+    std::map<std::pair<size_t, double>, FlowGeneratorState> getFlowGeneratorStates(std::string path);
+
+    void setFlowGeneratorState(std::shared_ptr<Highway> highway, std::string filepath);
+
     void populateHighway(const std::unordered_map<size_t, Metadata>& metadata, 
                          const std::unordered_map<size_t, SnapshotData>& snapshots,
                          std::shared_ptr<CarFactory> factory,
@@ -104,6 +118,9 @@ class IndividualFileState : public InitialStateGenerator {
     IndividualFileState(std::filesystem::path directory);
 
     std::expected<void, std::string> populateHighway(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) override;
+
+    // std::expected<void, std::string> setRng(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) override;
+
 };
 
 /**
@@ -117,6 +134,9 @@ class TimeSeriesFileState : public InitialStateGenerator {
     TimeSeriesFileState(std::filesystem::path directory);
 
     std::expected<void, std::string> populateHighway(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) override;
+
+    // std::expected<void, std::string> setRng(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) override;
+
 };
 
 /**
@@ -131,6 +151,9 @@ class DatabaseState : public InitialStateGenerator {
     DatabaseState(std::string jobname, bool useTestDB);
 
     std::expected<void, std::string> populateHighway(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) override;
+
+    // std::expected<void, std::string> setRng(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) override;
+
 };
 
 // /**

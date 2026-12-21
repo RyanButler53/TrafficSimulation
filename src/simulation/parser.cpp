@@ -32,13 +32,20 @@ std::expected<void, std::string> Parser::parseGeneral(YAML::Node node) {
 
     // Checkpoints
     checkpoints_ = ParseField<std::vector<double>>(node, "checkpoints").value_or({});
+    return parseJobName(node).and_then([this, node](){return parseLogger(node);});
+}
 
+std::expected<void, std::string> Parser::parseJobName(YAML::Node node){
     auto jobname = ParseField<std::string>(node, "jobname");
     if (!jobname){
         return std::unexpected(jobname.error());
     } else {
         jobname_ = *jobname;
+        return {};
     }
+}
+
+std::expected<void, std::string> Parser::parseLogger(YAML::Node node){
 
     std::string logtype = ParseField<std::string>(node, "logtype").value_or("file");
     std::string logdir = ParseField<std::string>(node, "logdir").value_or(std::format("./{}", jobname_)); // assumes user has rw access to current dir. 
@@ -137,7 +144,7 @@ std::expected<void, std::string> Parser::parseHighway(YAML::Node hwyNode){
     if (highwayType_ == "cpu"){
         highway_ = std::make_shared<CpuHighway>(lanePositions.size(), flows, std::move(lanes));
     } else {
-        return std::unexpected("No other highway implementation implemented");
+        return std::unexpected(std::format("{} not valid: No other highway implementation implemented", highwayType_));
     }
 
     return {};
@@ -149,8 +156,29 @@ std::expected<SimulatorInputs, std::string> ContinuousParser::parse() {
     return parseGeneral(cfg_["jobinfo"]).and_then([this](){return parseCarFactory(cfg_["cars"]);})
                          .and_then([this](){return parseHighway(cfg_["highway"]);})
                          .and_then([this](){return parseInitialState(cfg_["inital state"]);})
-                         .transform([this](){return SimulatorInputs{std::move(logger_), highway_, totaltime_, dt_, thinning_, jobname_, checkpoints_};});
+                         .transform([this](){return SimulatorInputs{std::move(logger_), highway_, totaltime_, 0.0, dt_, thinning_, jobname_, checkpoints_};});
 
+}
+
+// Takes in the previous config node to get 
+std::expected<void, std::string> CheckpointedParser::parseGeneral(YAML::Node prevConfigNode){
+    // Need to fill in: Highway type, dt, thinning, jobname, checkpoints, end time
+
+    auto curCfgNode = ParseField<YAML::Node>(cfg_, "jobinfo");
+
+    if (!curCfgNode){
+        return std::unexpected("Missing \"jobinfo\" field in config file");
+    }
+    // The logging needs to defined in the current. Would be nice to mix andmatch: 
+    auto jobinfo =  parseJobName(*curCfgNode).and_then([this, curCfgNode](){return parseLogger(*curCfgNode);});
+    if (!jobinfo){return jobinfo;}
+    // The total time the sim will run for is the "time" of the current config node
+    totaltime_ = ParseField<double>(*curCfgNode, "time").value_or(100.0);
+    dt_ = parseWithBackup<double>(*curCfgNode, prevConfigNode, "timestep").value_or(1.0);
+    seed_ = parseWithBackup<uint64_t>(*curCfgNode, prevConfigNode, "seed").value_or(0);
+    thinning_ = std::max(parseWithBackup<int>(*curCfgNode, prevConfigNode, "thinning").value_or(1), 1);
+    highwayType_ = parseWithBackup<std::string>(*curCfgNode, prevConfigNode, "highway-type").value_or("cpu");
+    return {};
 }
 
 std::expected<YAML::Node, std::string> CheckpointedParser::getPreviousConfig(YAML::Node jobinfo){
@@ -198,8 +226,10 @@ std::expected<YAML::Node, std::string> CheckpointedParser::findYamlDatabase(std:
 
 std::expected<void, std::string> CheckpointedParser::parseInitialState(YAML::Node previous){
 
-    return ParseField<double>(previous, "t0").and_then(
+    return ParseField<double>(cfg_, "jobinfo", "initial-timestamp").and_then(
         [this, previous](double t) -> std::expected<void, std::string> {
+            initialTimestamp_ = t; // Save initial timestamp
+            
             std::unique_ptr<InitialStateGenerator> gen;
             if (previousConfigType_ == "file"){
                 gen =  std::make_unique<IndividualFileState>(previous["logdir"].as<std::string>());
@@ -223,10 +253,12 @@ std::expected<SimulatorInputs, std::string> CheckpointedParser::parse() {
         return std::unexpected(std::format("Unable to find config file from previous job: {}", prevNode.error()));
     } else {
         YAML::Node prevConfig = prevNode.value();
-        return prevNode.and_then([this](YAML::Node prev){return parseCarFactory(prev["cars"]);})
-                         .and_then([this, prevConfig](){return parseHighway(prevConfig["highway"]);})
-                         .and_then([this, prevConfig](){return parseInitialState(cfg_["jobinfo"]["previous"]);})
-                         .transform([this](){return SimulatorInputs{std::move(logger_), highway_, totaltime_, dt_, thinning_, jobname_};});
+        
+        return prevNode.and_then([this](YAML::Node prev){return parseGeneral(prev["jobinfo"]);})
+                       .and_then([this, prevConfig](){return parseCarFactory(prevConfig["cars"]);})
+                       .and_then([this, prevConfig](){return parseHighway(prevConfig["highway"]);})
+                       .and_then([this, prevConfig](){return parseInitialState(cfg_["jobinfo"]["previous"]);})
+                       .transform([this](){return SimulatorInputs{std::move(logger_), highway_, totaltime_, initialTimestamp_, dt_, thinning_, jobname_};});
     }
     
 }

@@ -14,6 +14,7 @@
 #include "shared/reflectionUtil.hpp"
 #include <string>
 #include <vector>
+#include <map>
 #include "packetTypes.hpp"
 
 /**
@@ -55,8 +56,8 @@ struct CarFactoryState {
  */
 struct [[=PacketType::CHECKPOINT_DATA]] Checkpoint {
     double timestamp_; ///< Timestamp the checkpoint represents.
-    
-    CarFactoryState factoryState_;  ///< State of the Car Factory 
-    std::vector<std::pair<size_t, FlowGeneratorState>> flowStates_; /// State of the flow Generator
+
+    CarFactoryState factoryState_;  ///< State of the Car Factory used for all flow generators
+    std::map<std::pair<size_t, double>, FlowGeneratorState> flowStates_; /// State of the flow Generators. Mapping of {lane, x} -> Flow Generator state
 
 };

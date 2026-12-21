@@ -7,6 +7,7 @@ jobinfo:
   timestep: 1
   seed: 70
   logtype: "null" # "file", "time-series", "null", "test" or "db"
+  checkpoints: [100, 200, 300]
   highway-type: "cpu" # "cpu", "kokkos" or "metal".
 
 # Driver Model

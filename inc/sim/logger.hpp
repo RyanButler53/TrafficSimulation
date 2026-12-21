@@ -63,10 +63,10 @@ class CarLogger
     virtual std::expected<void, std::string>  writeCars(DataPacket::ptr& cardataPacket) = 0;
 
     /**
-     * @brief Writes a single checkpoint out to the sink. 
+     * @brief Writes a single checkpoint out to the sink.
      * @detail For files, this is a yaml file and for databases this is a row in the checkpoint table
-     * 
-     * 
+     *
+     *
      * @param checkpoint Checkpoint data to save
      * @return std::expected<void, std::string> Nothing on success, error message on failure
      */
@@ -86,7 +86,7 @@ class CarLogger
      * 
      * @return std::expected<void, std::string> 
      */
-    virtual std::expected<void, std::string> updateStatus(std::string newStatus) {return {};}
+    virtual std::expected<void, std::string> updateStatus(std::string) {return {};}
     
     /**
      * @brief Writes and commits the job status as "ERROR" and populates the error message field

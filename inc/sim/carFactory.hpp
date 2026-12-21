@@ -126,7 +126,7 @@ Car CarFactoryImpl<F>::makeCar(double x0, double v0, double vdes, double t0) {
     double a = a_dist(rng_);
     double b = b_dist(rng_);
     double c = c_dist(rng_);
-    double p = std::clamp<double>(politeness_dist(rng_),0, 1);
+    double p = std::clamp<double>(politeness_dist(rng_), 0, 1);
 
     // TODO: Remove 2 uses of C in FollowModel struct
     FollowModel m{makeFollowModel_(a, b, c, vdes), c, a, b, c, vdes};
@@ -136,8 +136,7 @@ Car CarFactoryImpl<F>::makeCar(double x0, double v0, double vdes, double t0) {
 
 template <typename F>
 Car CarFactoryImpl<F>::makeCar(size_t id, double x0, double v0, double vdes, double t0, double a, double b, double c, double p) {
-    FollowModel m(makeFollowModel_(a, b, c, vdes));
-    carid_ = std::max(carid_, id) + 1; // Ensure that the next car id is ALWAYS a new identifier
+    FollowModel m(makeFollowModel_(a, b, c, vdes), c, a, b, c, vdes);
     return Car(id, x0, v0, t0, p, m);
 }
 

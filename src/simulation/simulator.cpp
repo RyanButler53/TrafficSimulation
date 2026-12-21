@@ -22,7 +22,8 @@
 
 
 Simulator::Simulator(SimulatorInputs input): logger_{std::move(input.logger_)},
-    highway_{input.highway_}, totalTime_{input.totalTime_}, dt_{input.dt_}, thinning_{input.thinning_}, checkpointTimes_{input.checkpoints_}{
+    highway_{input.highway_}, totalTime_{input.totalTime_}, initialTimestamp_{input.initialTime_},
+    dt_{input.dt_}, thinning_{input.thinning_}, checkpointTimes_{input.checkpoints_}{
 
         // Resize vectors to have a maximum memory to stay under the limit 
         size_t snapshotMem = maxMemory_ * 0.9;
@@ -41,16 +42,14 @@ std::expected<void, std::string> Simulator::mainLoop(){
     // Logger
     PacketStream comms(10, std::move(logger_)); // ctor launches the second thread
     auto start = std::chrono::steady_clock::now();
-    double t = 0.0;
+    double t = initialTimestamp_;
     long timesteps = 0;
     std::expected <void, std::string> simStatus;
     std::unordered_set<long> checkpointTimesteps = checkpointTimes_ | std::views::transform([this](double t) -> long {return std::lround(t/dt_);})
                                                                     | std::ranges::to<std::unordered_set>();
 
     while (t < totalTime_){
-        simStatus = highway_->update(dt_).transform([this](const auto& cdata){
-            for (const auto& car : cdata){cars_.push_back(car);}
-        });
+        simStatus = highway_->update(dt_);
         t += dt_;
         ++timesteps;
         bool isCheckpoint = checkpointTimesteps.contains(timesteps);
@@ -58,7 +57,6 @@ std::expected<void, std::string> Simulator::mainLoop(){
             highway_->log(t, snapshots_);
         }
         if (isCheckpoint){
-            std::println("Adding a checkpoint at t = {}", t);
             highway_->checkpoint(t, checkpoints_);
         }
         if (!simStatus.has_value()){
@@ -67,23 +65,19 @@ std::expected<void, std::string> Simulator::mainLoop(){
 
         // At 90% memory capacity, send to the logging thread
         if (snapshots_.size() > 0.9 * maxSnapshots_){
-            comms.send(std::move(cars_));
-            comms.send(std::move(snapshots_));
-            comms.send(std::move(checkpoints_));
-            cars_.clear();
-            snapshots_.clear();
-            checkpoints_.clear();
+            cars_ = highway_->logCars();
+            comms.send(std::exchange(cars_, {}));
+            comms.send(std::exchange(snapshots_, {}));
+            comms.send(std::exchange(checkpoints_, {}));
         }
     }
-    // Always make a checkpoint on the LAST step of the simulation for error purposes. 
+    // Always make a checkpoint and grab car metadata on the LAST step of the simulation for error purposes. 
     highway_->checkpoint(t, checkpoints_);
+    cars_ = highway_->logCars();
 
-    comms.send(std::move(checkpoints_));
-    comms.send(std::move(cars_));
-    comms.send(std::move(snapshots_));
-    checkpoints_.clear();
-    cars_.clear();
-    snapshots_.clear();
+    comms.send(std::exchange(cars_, {}));
+    comms.send(std::exchange(snapshots_, {}));
+    comms.send(std::exchange(checkpoints_, {}));
 
     // One time end-of-simulation sends. 
     simStatus = simStatus.transform_error(Simulator::errorFunc(std::format("simulating error at t = {:4f}", t)));
@@ -93,7 +87,7 @@ std::expected<void, std::string> Simulator::mainLoop(){
     // Finish waiting for logging to finish
     auto logStatus = comms.completeStream().transform_error(Simulator::errorFunc("logging data"));
 
-    //Pass logger ownership back to the simulator. Can we combine this with the previous call to prevent forgetting this step? 
+    // Pass logger ownership back to the simulator. Can we combine this with the previous call to prevent forgetting this step? 
     logger_ = std::move(comms.logger());
 
     SimulationStats stats{double(ms / 1000000.0)};

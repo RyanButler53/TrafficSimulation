@@ -11,15 +11,11 @@
 
 
 CpuHighway::CpuHighway(size_t numLanes, std::vector<std::pair<size_t, FlowGenerator>>flows,
-                       std::unique_ptr<LaneInfo> lanes):flowGenerators_{flows},
+                       std::unique_ptr<LaneInfo> lanes):
     lanes_{std::vector<std::set<Car>>(numLanes)},laneInfo_{std::move(lanes)}, nLanes_{numLanes}{
-        std::ranges::sort(flowGenerators_, [](const auto& p1, const auto& p2){
-            if (p1.first < p2.first){
-                return false;
-            } else {
-                return p1.second.position() < p1.second.position();
-            }
-        });
+        for (auto& [lane, fgen] : flows){
+            flowGenerators_.insert({{lane, fgen.position()}, fgen});
+        }
     }
 
 
@@ -99,7 +95,7 @@ void CpuHighway::moveVehicles(std::vector<std::unordered_map<double, double>>& a
     }
 }
 
-std::expected<std::vector<CarData>, std::string> CpuHighway::update(double dt){
+std::expected<void, std::string> CpuHighway::update(double dt){
         
     // Phase 1: Iterate over all cars in all lanes to fill acceleration cache
     std::vector<std::unordered_map<double, double>> accelerationCache;
@@ -238,8 +234,8 @@ std::expected<std::vector<CarData>, std::string> CpuHighway::update(double dt){
     moveVehicles(accelerationCache, dt);
 
     // Phase 6: Generate flow for each lane
-    std::vector<CarData> newCars;
-    for (auto& [l, gen] : flowGenerators_){
+    for (auto& [id, gen] : flowGenerators_){
+        auto [l, _] = id;
         std::set<Car>::iterator nextCar = lanes_[l].upper_bound(Car::compare(gen.position()));
         std::optional<Car> c = std::nullopt;
         if (nextCar == lanes_[l].end()){
@@ -250,10 +246,10 @@ std::expected<std::vector<CarData>, std::string> CpuHighway::update(double dt){
 
         if (c){
             lanes_[l].insert(*c);
-            newCars.push_back({c->data()});
+            unloggedCars_.push_back(c->data());
         }
     }
-    return newCars;
+    return {};
 }
 
 void CpuHighway::log(double t, std::vector<CarSnapshot>& snapshots){
@@ -268,16 +264,19 @@ Environment CpuHighway::environment() {
     Environment e = laneInfo_->getEnv();
     // Flow generators are sorted so iterating by index gets the same generator as the one in the environment
     if (flowGenerators_.size() != e.segments_.size()){
-        std::println("Error calculating the enviornment");
+        std::println("Error calculating the environment");
         return e;
     }
-    for (size_t i : std::views::iota(0UL, flowGenerators_.size())){
-        e.segments_[i].rate = flowGenerators_[i].second.rate();
+    for (Environment::LaneSegment& segment : e.segments_){
+        double x = segment.start;
+        segment.rate = flowGenerators_[{segment.start, segment.position}].rate();
     }
+
     return e;
 }
 
 void CpuHighway::addCar(Car&& c, size_t lane) {
+    unloggedCars_.push_back(c.data());
     lanes_[lane].insert(std::move(c));
 }
 
@@ -285,10 +284,19 @@ void CpuHighway::checkpoint(double t, std::vector<Checkpoint>& checkpoints){
     Checkpoint c;
     c.timestamp_ = t;
     for (auto [lane, flow] : flowGenerators_){
-        c.flowStates_.push_back(std::make_pair(lane, flow.getState()));
+        c.flowStates_.insert({lane, flow.getState()});
     }
     // All flow generators share the same factory (with the same rng)
-    c.factoryState_ = flowGenerators_[0].second.factoryState();
+    c.factoryState_ = flowGenerators_.begin()->second.factoryState();
 
     checkpoints.push_back(c);
+}
+
+std::vector<CarData> CpuHighway::logCars() {
+    return std::exchange(unloggedCars_, {});
+}
+
+void CpuHighway::setFlowGeneratorRng(size_t lane, double x, FlowGeneratorState state){
+    FlowGenerator& gen = flowGenerators_[{lane, x}];
+    gen.restoreState(state);
 }

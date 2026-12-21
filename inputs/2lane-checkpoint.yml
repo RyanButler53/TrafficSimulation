@@ -1,0 +1,11 @@
+jobinfo:
+  jobname: checkpoint
+  type: "checkpointed"
+  highway: "cpu"
+  time: 500
+  logtype: time-series
+  initial-timestamp: 200
+  previous: # Data about previous job
+    logtype: "time-series"
+    logdir: 2-lane-file
+

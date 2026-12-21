@@ -1,7 +1,7 @@
 /**
  * @file highway.hpp
- * @author Ryan Butler (you@domain.com)
- * @brief Outlines the Highway Class. 
+ * @author Ryan Butler
+ * @brief Outlines the Highway Class interface and its various implementations
  * @version 0.1
  * @date 2026-03-28
  * 
@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <utility>
 #include <memory>
+#include <map>
 
 #include "car.hpp"
 #include "flowGenerator.hpp"
@@ -31,7 +32,7 @@ struct Highway {
      * @param dt Delta timestep. 
      * @return std::expected<void, std::string> Nothing on success, string on error. 
      */
-    virtual std::expected<std::vector<CarData>, std::string> update(double dt) = 0;
+    virtual std::expected<void, std::string> update(double dt) = 0;
 
     /**
      * @brief Converts the state of the highway at the current timestep into car snapshots
@@ -43,9 +44,14 @@ struct Highway {
      * @brief Creates a checkpoint object with state of the car factories and flow generators.
      * 
      * @param t Timestamp to generate the checkpoint for
-     * @param checkpoints Vector of checkpoints to add to the endof 
+     * @param checkpoints Vector of checkpoints to add to the end of 
      */
     virtual void checkpoint(double t, std::vector<Checkpoint>& checkpoints) = 0;
+
+    /**
+     * @brief Returns all the unlogged cars.
+     */
+    virtual std::vector<CarData> logCars() = 0;
 
     /**
      * @brief Returns the lane environment of the highway.
@@ -60,6 +66,15 @@ struct Highway {
      */
     virtual void addCar(Car&& c, size_t lane) = 0;
 
+    /**
+     * @brief Set the RNG state of the specified Flow Generator. Flow Generators are uniquely identified by x and lane
+     * 
+     * @param lane Lane of flow generator to set
+     * @param x X position of flow generator
+     * @param state RNG State of flow generator
+     */
+    virtual void setFlowGeneratorRng(size_t lane, double x, FlowGeneratorState state) = 0;
+
 };
 
  // Each derived class of the highway owns the cars 
@@ -72,7 +87,7 @@ class CpuHighway : public Highway {
      * segments. 
      * 
      */
-    std::vector<std::pair<size_t, FlowGenerator>> flowGenerators_;
+    std::map<std::pair<size_t, double>, FlowGenerator> flowGenerators_;
 
     /**
      * @brief CPU Highway's internal representation of the cars. Each element of the vector holds a sorted std::set of cars
@@ -95,10 +110,17 @@ class CpuHighway : public Highway {
 
     /**
      * @brief Utility threshold for a lane change to happen. 
-     * @todo This should be configureable. 
+     * @todo This should be configurable. 
      * 
      */
     const double changeThreshold_ = 0.1;
+
+    /**
+     * @brief The cars that have not been sent to the logger yet. 
+     * 
+     */
+    std::vector<CarData> unloggedCars_;
+
     
     /**
      * @brief Gets a cache of acceleration values to use for lookup during lane chance calculatons
@@ -142,15 +164,20 @@ class CpuHighway : public Highway {
      */
     CpuHighway(size_t numLanes, std::vector<std::pair<size_t, FlowGenerator>> flows, std::unique_ptr<LaneInfo> lanes);
     
-    std::expected<std::vector<CarData>, std::string> update(double dt) override;
+    std::expected<void, std::string> update(double dt) override;
     
     void log(double t, std::vector<CarSnapshot>& data) override;
 
     void checkpoint(double t, std::vector<Checkpoint>& checkpoint) override;
 
+    std::vector<CarData> logCars() override;
+
     Environment environment() override;
 
     void addCar(Car&& c, size_t lane) override;
+
+    void setFlowGeneratorRng(size_t lane, double x, FlowGeneratorState state) override;
+
 };
 
 // #ifdef TRAFFIC_WITH_KOKKOS

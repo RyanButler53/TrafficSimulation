@@ -12,6 +12,7 @@
 #include <optional>
 #include "structs.hpp"
 #include "shared/environment.hpp"
+#include "sim/checkpoint.hpp" // This is a worrysome dependency
 
 using DBResponse = std::expected<void, std::string>;
 
@@ -106,6 +107,15 @@ public:
      * @return The job's environment on success, or an error message on failure.
      */
     std::expected<Environment, std::string> queryEnvironment(std::string jobname);
+
+    /**
+     * @brief Queries the database for the checkpoint at time t. 
+     * @todo THIS IS NOT COMPLETE!
+     * @param jobname Job name to find the checkpoint of
+     * @param t Timestamp of the checkpoint
+     * @return std::expected<Checkpoint, std::string> Checkpoint object fully populated if exists, error message on failure
+     */
+    std::expected<Checkpoint, std::string> queryCheckpoint(std::string jobname, double t);
 
     /**
      * @brief Gets the job id of a given job name. Can be used to check if a job already exists or not

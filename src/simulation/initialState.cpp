@@ -16,6 +16,7 @@
 #include <cerrno>
 #include <cstring>
 #include <charconv>
+#include <meta>
 #include <database/DBReader.hpp>
 
 #include "sim/initialState.hpp"
@@ -24,11 +25,9 @@
 
 std::expected<std::unordered_map<size_t, FileState::Metadata>, std::string> FileState::getCarMetadata(std::filesystem::path csv, std::unordered_set<size_t>&& ids){
     std::unordered_map<size_t, FileState::Metadata> followData;
-
     std::string line;
     std::ifstream in(csv);
     if (!in.good()){
-        // std::format_string fs{}
         return std::unexpected(std::format("Error opening {}: {}", csv.string(), std::strerror(errno))); 
     }
 
@@ -49,7 +48,7 @@ std::expected<std::unordered_map<size_t, FileState::Metadata>, std::string> File
         // [id, a, b, c, p, vdes]
         size_t id(data[0]);
         if (ids.contains(id)){
-            FileState::Metadata follow{.a = data[1], .b = data[2], .c = data[3], .p = data[4], .vdes = data[4]};
+            FileState::Metadata follow{.a = data[1], .b = data[2], .c = data[3], .p = data[4], .vdes = data[5]};
             followData.insert({id, follow});
             ids.erase(id);
         }
@@ -78,6 +77,45 @@ void FileState::populateHighway(const std::unordered_map<size_t, FileState::Meta
         hwy->addCar(std::move(c), snapshot.lane);
     }
 
+}
+
+CarFactoryState  FileState::getCarFactoryState(std::string path){
+    YAML::Node checkpt = YAML::LoadFile(path);
+    YAML::Node factory = checkpt["car-factory"];
+
+    CarFactoryState state;
+    static constexpr auto ctx = std::meta::access_context::current();
+    template for (constexpr std::meta::info field : std::define_static_array(std::meta::nonstatic_data_members_of(^^CarFactoryState, ctx))){
+        using Field_t = typename [:std::meta::type_of(field):];
+        state.[:field:] = factory[std::meta::identifier_of(field)].as<Field_t>();
+    }
+    return state;
+}
+
+std::map<std::pair<size_t, double>, FlowGeneratorState> FileState::getFlowGeneratorStates(std::string path){
+    YAML::Node checkpt = YAML::LoadFile(path);
+    YAML::Node flowGenerators = checkpt["flow-generators"];
+    constexpr auto ctx = std::meta::access_context::current();
+    std::map<std::pair<size_t, double>, FlowGeneratorState>  generatorStates;
+    for (YAML::Node generator : flowGenerators){
+        FlowGeneratorState genState;
+        template for (constexpr std::meta::info field : std::define_static_array(std::meta::nonstatic_data_members_of(^^FlowGeneratorState, ctx))){
+            using Field_t = typename [:std::meta::type_of(field):];
+            genState.[:field:] = generator[std::meta::identifier_of(field)].as<Field_t>();
+        }
+        size_t lane = generator["lane"].as<size_t>();
+        double x = generator["position"].as<size_t>();
+        generatorStates.insert({{lane, x}, genState});
+    }
+    return generatorStates;
+}
+
+void FileState::setFlowGeneratorState(std::shared_ptr<Highway> highway, std::string filepath){
+    auto flowGenStates = FileState::getFlowGeneratorStates(filepath);
+    for (auto [id, state] : flowGenStates){
+        auto [lane, x] = id;
+        highway->setFlowGeneratorRng(lane, x, state);
+    }
 }
 
 IndividualFileState::IndividualFileState(std::filesystem::path directory):folder_{directory}{}
@@ -127,23 +165,18 @@ std::expected<void, std::string> IndividualFileState::populateHighway(std::share
     // Have a map of the X, V, T positions for all valid IDs. Now need to parse the Car Metadata fields. 
     std::unordered_set<size_t> keys = m_cars | std::views::keys | std::ranges::to<std::unordered_set>();
 
-    return FileState::getCarMetadata(folder_ / "car_stats.csv", std::move(keys)).transform([this, factory, highway, t](auto metadata){
-        FileState::populateHighway(metadata, m_cars, factory, highway, t);
-    });
+    // Checkpoint data: Files are located in folder/checkpoints/checkoint
+    std::string fpath = std::format("{}/checkpoints/checkpoint_t={:.3f}.yml", folder_, t);
+    factory->restoreState(FileState::getCarFactoryState(fpath));
+
+    return FileState::getCarMetadata(folder_ / "car_stats.csv", std::move(keys))
+        .transform([this, factory, highway, t](auto metadata) { FileState::populateHighway(metadata, m_cars, factory, highway, t); })
+        .transform([highway, fpath]() { FileState::setFlowGeneratorState(highway, fpath); });
 }
 
 TimeSeriesFileState::TimeSeriesFileState(std::filesystem::path directory):folder_{directory}{}
 
 std::expected<void, std::string> TimeSeriesFileState::populateHighway(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory){
-    // Read in a file called time400.0.csv
-    // auto csv = 
-    //             | std::views::filter([](const auto& e) {
-    //     std::string filename = e.path().filename().string().substr(0, 5);
-    //     std::string part = e.path().filename().string().substr(5); // always starts 
-    //     return (e.path().extension() == ".csv") && (e.path().filename() != "car_stats.csv");
-    // }) | std::views::transform([](auto entry){return entry.path();})
-    //    | std::ranges::to<std::vector>();
-
     auto csv = std::ranges::find_if(std::filesystem::directory_iterator(folder_),
     [t](const auto& e){
         std::string file = e.path().filename().string();
@@ -179,22 +212,17 @@ std::expected<void, std::string> TimeSeriesFileState::populateHighway(std::share
             }) 
         | std::ranges::to<std::vector>();
         // data = [id, x, v, l]
-        double time = data[2];
-        int lane = int(data[3]);
-        if (time == t){
-            size_t id(data[0]);
-            FileState::SnapshotData snap {.x = data[0], .v = data[1], .lane =lane};
-            cars.insert({id, snap});
-            break;
-        } else if (time > t){
-            break;
-        }
+        size_t id(data[0]);
+        FileState::SnapshotData snap {.x = data[1], .v = data[2], .lane =int(data[3])};
+        cars.insert({id, snap});
     }
+    std::string fpath = std::format("{}/checkpoints/checkpoint_t={:.3f}.yml", folder_, t);
+    factory->restoreState(FileState::getCarFactoryState(fpath));
 
     std::unordered_set<size_t> keys = cars | std::views::keys | std::ranges::to<std::unordered_set>();
     return FileState::getCarMetadata(folder_ / "car_stats.csv", std::move(keys)).transform([cars, factory, highway, t](auto metadata){
         FileState::populateHighway(metadata, cars, factory, highway, t);
-    });
+    }).transform([highway, fpath]() { FileState::setFlowGeneratorState(highway, fpath); });
 }
 
 DatabaseState::DatabaseState(std::string jobname, bool useTestDB):
@@ -212,7 +240,6 @@ std::expected<void, std::string> DatabaseState::populateHighway(std::shared_ptr<
         return std::unexpected(std::format("Error getting metadata: {}", metadata.error()));
     }
 
-
     std::unordered_map<size_t, FileState::Metadata> carMeta;
     std::unordered_map<size_t, FileState::SnapshotData> snapshotData;
     for (const Snapshot& snap : snapshots->snapshots_[0]){
@@ -225,3 +252,4 @@ std::expected<void, std::string> DatabaseState::populateHighway(std::shared_ptr<
     FileState::populateHighway(carMeta, snapshotData, factory, highway, t);
     return {};
 }
+
