@@ -269,7 +269,8 @@ Environment CpuHighway::environment() {
     }
     for (Environment::LaneSegment& segment : e.segments_){
         double x = segment.start;
-        segment.rate = flowGenerators_[{segment.start, segment.position}].rate();
+        int lane = segment.position;
+        segment.rate = flowGenerators_[{lane, x}].rate();
     }
 
     return e;
