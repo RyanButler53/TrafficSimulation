@@ -151,7 +151,7 @@ std::expected<void, std::string> IndividualFileState::populateHighway(std::share
             if (time == t){
                 size_t id;
                 std::string fname = snapshotCsv.filename().string();
-                std::string_view sv(fname.begin(), fname.end());
+                std::string_view sv(fname.begin()+3, fname.end()-4);
                 std::from_chars(sv.data(), sv.data()+sv.size(), id);
                 FileState::SnapshotData snap {.x = data[0], .v = data[1], .lane =lane};
                 m_cars.insert({id, snap});
