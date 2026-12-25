@@ -416,8 +416,8 @@ std::expected<void, std::string> DBLogger::logCheckpoints(DataPacket::ptr& check
 
             // Is it ever possible to reflect on a struct, set its members to a database with a primary key annotation? 
             for (const auto& [id, fState] : checkpoint.flowStates_){
-                query = std::format("INSERT INTO flowGenerators (jobId, time, lane, x, genDist, v0Dist, vDesDist, genAttempts, rng)\n VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {})",
-                                    jobid_, checkpoint.timestamp_, id.first, id.second, fState.distState_, fState.v0State_, fState.vDesState_, fState.numGens_, fState.rngState_);
+                query = std::format("INSERT INTO flowGenerators (jobId, time, lane, x, genDist, v0Dist, vDesDist, genAttempts, rng, flowsLeft, timestepsLeft)\n VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
+                                    jobid_, checkpoint.timestamp_, id.first, id.second, fState.distState_, fState.v0State_, fState.vDesState_, fState.numGens_, fState.rngState_, fState.flows_, fState.timestamps_);
                 tx.exec(query);
             }
 

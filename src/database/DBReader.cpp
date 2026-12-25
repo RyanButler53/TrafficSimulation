@@ -270,8 +270,8 @@ std::expected<Checkpoint, std::string> DBReader::queryCheckpoint(std::string job
 
     // Log warning message here if size is not exactly 1
     Checkpoint check;
-    std::string factoryQuery = std::format("SELECT rng, aDist, bDist, cDist, pDist, nextCarId, FROM carFactories INNER JOIN TrafficJobs ON TrafficJobs.jobID = carFactories.jobID WHERE TrafficJobs.jobname = '{}' AND carFactories.time = '{}'", jobname, t);
-    std::string flowQuery =  std::format("SELECT lane, x, genDist, v0Dist, vDesDist, genAttempts, rng FROM flowGenerators INNER JOIN TrafficJobs ON TrafficJobs.JobID = flowGenerators.jobID WHERE TrafficJobs.jobname = '{}' and flowGenerators.time = '{}'", jobname, t);
+    std::string factoryQuery = std::format("SELECT rng, aDist, bDist, cDist, pDist, nextCarId FROM carFactories INNER JOIN TrafficJobs ON TrafficJobs.jobID = carFactories.jobID WHERE TrafficJobs.jobname = '{}' AND carFactories.time = '{}'", jobname, t);
+    std::string flowQuery =  std::format("SELECT lane, x, genDist, v0Dist, vDesDist, genAttempts, rng, flowsLeft, timestepsLeft FROM flowGenerators INNER JOIN TrafficJobs ON TrafficJobs.JobID = flowGenerators.jobID WHERE TrafficJobs.jobname = '{}' and flowGenerators.time = '{}'", jobname, t);
     pqxx::work tx{*connect};
 
     try {
@@ -293,6 +293,8 @@ std::expected<Checkpoint, std::string> DBReader::queryCheckpoint(std::string job
             state.vDesState_ = r["vDesDist"].as<std::string>();
             state.rngState_ = r["rng"].as<uint64_t>();
             state.numGens_ = r["genAttempts"].as<int>();
+            state.flows_ = r["flowsLeft"].as<long>();
+            state.timestamps_ = r["timestepsLeft"].as<long>();
 
             size_t lane = r["lane"].as<size_t>();
             double position = r["x"].as<size_t>();

@@ -80,9 +80,9 @@ JobID is a foreign key to the Job ID in the Traffic Jobs table. There should be 
 
 ### Flow Generation Data
 
-| jobId (int) | Time (float) | Lane (int) | Generation dist state (text) | Initial velocity dist state (text) | Desired velocity dist state (text) | Number of generation attempts (int) | RNG state (int) |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Job id that the flow generator checkpoint belongs to | Timestep the checkpoint represents | Lane the flow generator generates cars in | State of the uniform distribution used to generate new cars | State of the normal distribution for determining a car's initial velocity | State of the normal distribution determining the desired velocity | Number of times the flow generator has tried to generate a car | State of the underlying RNG engine for flow generation |
+| jobId (int) | Time (float) | Lane (int) | Generation dist state (text) | Initial velocity dist state (text) | Desired velocity dist state (text) | Number of generation attempts (int) | RNG state (int) | Flow Gens Left | Timesteps Left
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Job id that the flow generator checkpoint belongs to | Timestep the checkpoint represents | Lane the flow generator generates cars in | State of the uniform distribution used to generate new cars | State of the normal distribution for determining a car's initial velocity | State of the normal distribution determining the desired velocity | Number of times the flow generator has tried to generate a car | State of the underlying RNG engine for flow generation | Cars left to be generated in the next hour interval. | Simulation timesteps left in the current hour
 
 JobID is a foreign key to the JobID in the Traffic Jobs table. The combination of JobID, Time and Lane represents the primary key. 
 

@@ -37,6 +37,8 @@ void FlowGenerator::restoreState(const FlowGeneratorState& state){
     dist_ = std::make_shared<UniformDistribution>(state.distState_);
     v0Dist_ = std::make_shared<NormalDistribution>(state.v0State_);
     vDesDist_ = std::make_shared<NormalDistribution>(state.vDesState_);
+    flowsLeft_ = state.flows_;
+    timestepsLeft_ = state.timestamps_;
 }
 
 FlowGeneratorState FlowGenerator::getState() const {
@@ -46,6 +48,8 @@ FlowGeneratorState FlowGenerator::getState() const {
     s.vDesState_ = vDesDist_->getState();
     s.numGens_ = std::lround(time_/dt_);
     s.rngState_ = rng_->getState();
+    s.flows_ = flowsLeft_;
+    s.timestamps_ = timestepsLeft_;
     return s;
 }
 

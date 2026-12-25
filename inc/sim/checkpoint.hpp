@@ -27,6 +27,8 @@ struct FlowGeneratorState {
     std::string v0State_;
     std::string vDesState_;
     int numGens_; // Used to tick the time forward
+    long flows_;
+    long timestamps_;
 
     friend bool operator==(const FlowGeneratorState& f1, const FlowGeneratorState& f2) {
         return equality::operatorEquals(f1, f2);
