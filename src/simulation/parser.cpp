@@ -155,7 +155,7 @@ std::expected<void, std::string> Parser::parseHighway(YAML::Node hwyNode){
 std::expected<SimulatorInputs, std::string> ContinuousParser::parse() {
     return parseGeneral(cfg_["jobinfo"]).and_then([this](){return parseCarFactory(cfg_["cars"]);})
                          .and_then([this](){return parseHighway(cfg_["highway"]);})
-                         .and_then([this](){return parseInitialState(cfg_["inital state"]);})
+                         .and_then([this](){return parseInitialState(cfg_["inital state"], {});})
                          .transform([this](){return SimulatorInputs{std::move(logger_), highway_, totaltime_, 0.0, dt_, thinning_, jobname_, checkpoints_};});
 
 }
@@ -224,19 +224,21 @@ std::expected<YAML::Node, std::string> CheckpointedParser::findYamlDatabase(std:
     );    
 }
 
-std::expected<void, std::string> CheckpointedParser::parseInitialState(YAML::Node previous){
+std::expected<void, std::string> CheckpointedParser::parseInitialState(YAML::Node initialState, const std::vector<double>& validCheckpoints){
 
     return ParseField<double>(cfg_, "jobinfo", "initial-timestamp").and_then(
-        [this, previous](double t) -> std::expected<void, std::string> {
+        [this, initialState, &validCheckpoints](double t) -> std::expected<void, std::string> {
             initialTimestamp_ = t; // Save initial timestamp
-            
+            if (std::ranges::find(validCheckpoints, t) == validCheckpoints.end()){
+                return std::unexpected(std::format("{} is not a valid checkpoint. Valid checkpoints are {}", t, validCheckpoints));
+            }
             std::unique_ptr<InitialStateGenerator> gen;
             if (previousConfigType_ == "file"){
-                gen =  std::make_unique<IndividualFileState>(previous["logdir"].as<std::string>());
+                gen =  std::make_unique<IndividualFileState>(initialState["logdir"].as<std::string>());
             } else if (previousConfigType_ == "time-series"){
-                gen = std::make_unique<TimeSeriesFileState>(previous["logdir"].as<std::string>());
+                gen = std::make_unique<TimeSeriesFileState>(initialState["logdir"].as<std::string>());
             } else if (previousConfigType_ == "db" || previousConfigType_ == "test") {
-                gen = std::make_unique<DatabaseState>(previous["jobname"].as<std::string>(), previousConfigType_ == "test");
+                gen = std::make_unique<DatabaseState>(initialState["jobname"].as<std::string>(), previousConfigType_ == "test");
             } else {
                 return std::unexpected("Invalid previous log type: " + previousConfigType_);
             }
@@ -253,12 +255,13 @@ std::expected<SimulatorInputs, std::string> CheckpointedParser::parse() {
         return std::unexpected(std::format("Unable to find config file from previous job: {}", prevNode.error()));
     } else {
         YAML::Node prevConfig = prevNode.value();
-        
+        checkpoints_ = ParseField<std::vector<double>>(cfg_, "jobinfo",  "checkpoints").value_or({});
+        std::vector<double> prevCheckpoints = ParseField<std::vector<double>>(prevConfig, "jobinfo", "checkpoints").value_or({});
         return prevNode.and_then([this](YAML::Node prev){return parseGeneral(prev["jobinfo"]);})
                        .and_then([this, prevConfig](){return parseCarFactory(prevConfig["cars"]);})
                        .and_then([this, prevConfig](){return parseHighway(prevConfig["highway"]);})
-                       .and_then([this, prevConfig](){return parseInitialState(cfg_["jobinfo"]["previous"]);})
-                       .transform([this](){return SimulatorInputs{std::move(logger_), highway_, totaltime_, initialTimestamp_, dt_, thinning_, jobname_};});
+                       .and_then([this, prevConfig, &prevCheckpoints](){return parseInitialState(cfg_["jobinfo"]["previous"], prevCheckpoints);})
+                       .transform([this](){return SimulatorInputs{std::move(logger_), highway_, totaltime_, initialTimestamp_, dt_, thinning_, jobname_, checkpoints_};});
     }
     
 }

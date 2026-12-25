@@ -4,6 +4,7 @@
  */
 
 #include <vector>
+#include <meta>
 #include <gtest/gtest.h>
 #include "testUtil.hpp"
 #include "sim/simulator.hpp"
@@ -54,18 +55,15 @@ class FileCheckpoint : public ::testing::Test {
         ASSERT_TRUE(Traffic::Simulate(fname));
     }
 
-    std::vector<TestUtil::XVTL> snapshotsAtTimetstamp(std::filesystem::path folder, int t){
-        std::println("Searching in folder : {}", folder);
-        static constexpr int NON_CAR_FILES = 5;
-        size_t numCars  = std::distance(std::filesystem::directory_iterator(folder), std::filesystem::directory_iterator{});
-        numCars -= NON_CAR_FILES; // Car Stats, Simulation stats, cfg and environment files aren't counted. 
+    std::vector<TestUtil::XVTL> snapshotsAtTimestamp(std::filesystem::path folder, int t){
         std::vector<TestUtil::XVTL> fileValues;
-
-        for (size_t carid = 0; carid < numCars; ++carid){
-           
-            // File logging:
-            std::filesystem::path p = std::format("{}/car{}.csv", folder, carid);
-            auto xvtsResult = getXVTFromFile(fileValues, p);
+        auto csvFiles = std::filesystem::directory_iterator(folder)
+            | std::views::filter([](const auto& e) {
+            return (e.path().extension() == ".csv") && (e.path().filename() != "car_stats.csv");
+            }) | std::views::transform([](auto entry){return entry.path();})
+            | std::ranges::to<std::vector>();
+        for (std::filesystem::path p : csvFiles){
+                auto xvtsResult = getXVTFromFile(fileValues, p);
         }
 
         auto timestampFilter = [t](const TestUtil::XVTL& snapshot)->bool {return snapshot.t == t;};
@@ -75,10 +73,26 @@ class FileCheckpoint : public ::testing::Test {
         return atTimestamp;
     }
 
+    void evaluateCheckpoint(int t){
+        YAML::Node checkpointConfig = getCheckpointConfig(t);
+        std::string fname = std::format("checkpoint-{}.yaml",name());
+        TestUtil::configToFile(checkpointConfig, fname);
+    
+        ASSERT_TRUE(Traffic::Simulate(fname));
+    
+        // How do we read the time at t = 900;
+        auto baseSim = snapshotsAtTimestamp(std::format("./checkpoint-test/{}/base", name()), 900);
+        auto checkpt = snapshotsAtTimestamp(std::format("./checkpoint-test/{}/checkpoint{}", name(), t), 900);
+        ASSERT_EQ(baseSim.size(), checkpt.size());
+        for (auto [snapBase, snapCheckpt] : std::views::zip(baseSim, checkpt)){
+            static constexpr auto ctx = std::meta::access_context::current();
+            template for (constexpr auto m : std::define_static_array(std::meta::nonstatic_data_members_of(^^TestUtil::XVTL, ctx))){
+                EXPECT_EQ(snapBase.[:m:], snapCheckpt.[:m:]);
+            }
+        }
+    }
+
     void TearDown() override{
-
-
-        // cleanup
         TestUtil::conditionalFileCleanup(std::format("checkpoint-{}-base.yaml", name()));
         TestUtil::conditionalFileCleanup(std::format("checkpoint-{}.yaml", name()));
         TestUtil::conditionalFolderCleanup(std::format("./checkpoint-test/{}", name()));
@@ -87,42 +101,18 @@ class FileCheckpoint : public ::testing::Test {
 };
 
 TEST_F(FileCheckpoint, Start300){
-
-    YAML::Node checkpointConfig = getCheckpointConfig(300);
-    std::string fname = std::format("checkpoint-{}.yaml",name());
-    TestUtil::configToFile(checkpointConfig, fname);
-
-    ASSERT_TRUE(Traffic::Simulate(fname));
-
-    // How do we read the time at t = 900;
-    auto baseSim = snapshotsAtTimetstamp(std::format("./checkpoint-test/{}/base", name()), 900);
-    auto checkpt = snapshotsAtTimetstamp(std::format("./checkpoint-test/{}/checkpoint{}", name(), 300), 900);
-    ASSERT_EQ(baseSim.size(), checkpt.size());
-    for (auto [snapBase, snapCheckpt] : std::views::zip(baseSim, checkpt)){
-        EXPECT_EQ(snapBase.x, snapCheckpt.x);
-    }
-    // EXPECT_EQ(baseSim, checkpt);
-
+    evaluateCheckpoint(300);
 }
 
 TEST_F(FileCheckpoint, Start600){
-    int t = 600;
-    YAML::Node checkpointConfig = getCheckpointConfig(t);
+    evaluateCheckpoint(600);
+}
+
+TEST_F(FileCheckpoint, InvalidStart){
+    YAML::Node checkpointConfig = getCheckpointConfig(450);
     std::string fname = std::format("checkpoint-{}.yaml",name());
     TestUtil::configToFile(checkpointConfig, fname);
 
-    ASSERT_TRUE(Traffic::Simulate(fname));
-
-    // How do we read the time at t = 900;
-    auto baseSim = snapshotsAtTimetstamp(std::format("./checkpoint-test/{}/base", name()), 900);
-    auto checkpt = snapshotsAtTimetstamp(std::format("./checkpoint-test/{}/checkpoint{}", name(), t), 900);
-    std::println("Num snapshots: {}", baseSim.size());
-    ASSERT_EQ(baseSim.size(), checkpt.size());
-    for (auto [snapBase, snapCheckpt] : std::views::zip(baseSim, checkpt)){
-        EXPECT_EQ(snapBase.x, snapCheckpt.x);
-    }}
-
-// TEST_F(FileCheckpoint, InvalidStart){
-
-// }
+    ASSERT_FALSE(Traffic::Simulate(fname));
+}
 

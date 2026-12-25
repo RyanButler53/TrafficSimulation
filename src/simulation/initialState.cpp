@@ -128,7 +128,7 @@ std::expected<void, std::string> IndividualFileState::populateHighway(std::share
         return (e.path().extension() == ".csv") && (e.path().filename() != "car_stats.csv");
     }) | std::views::transform([](auto entry){return entry.path();})
        | std::ranges::to<std::vector>();
-    // Store a map of the car IDs that are valid at t
+    // Store a map of the car IDs that are somewhere on the highway at time t
     for (const std::filesystem::path& snapshotCsv : csvFiles){
         std::ifstream in(snapshotCsv);
         if (!in.good()){
@@ -165,7 +165,8 @@ std::expected<void, std::string> IndividualFileState::populateHighway(std::share
     // Have a map of the X, V, T positions for all valid IDs. Now need to parse the Car Metadata fields. 
     std::unordered_set<size_t> keys = m_cars | std::views::keys | std::ranges::to<std::unordered_set>();
 
-    // Checkpoint data: Files are located in folder/checkpoints/checkoint
+    // Checkpoint data: Files are located in folder/checkpoints/checkpoint
+    // Should check if t is a valid checkpoint 
     std::string fpath = std::format("{}/checkpoints/checkpoint_t={:.3f}.yml", folder_, t);
     factory->restoreState(FileState::getCarFactoryState(fpath));
 

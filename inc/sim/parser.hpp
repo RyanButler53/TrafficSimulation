@@ -83,10 +83,12 @@ class Parser {
      * @brief Parses the initial state of the simulation. Builds the cars and puts them on the highway
      * at the initial timestamp
      * 
+     * @todo: Find a cleaner solution that doesn't expose checkpoints in the Parser Base API
      * @param prevJobData Previous job data node. Found in the current job's data. 
+     * @param prevCheckpoints Vector of all the previous checkpoints that were written out. 
      * @return std::expected<void, std::string> 
      */
-    virtual std::expected<void, std::string> parseInitialState(YAML::Node prevJobData) = 0;
+    virtual std::expected<void, std::string> parseInitialState(YAML::Node prevJobData, const std::vector<double>& prevCheckpoints) = 0;
 
     /**
      * @brief Parses an individual field from the YAML node with a specified type. 
@@ -157,7 +159,7 @@ class ContinuousParser : public Parser {
     using Parser::Parser;
 
     std::expected<SimulatorInputs, std::string> parse() override;
-    std::expected<void, std::string> parseInitialState(YAML::Node initialState) override {return {};}
+    std::expected<void, std::string> parseInitialState(YAML::Node initialState, const std::vector<double>& prevCheckpoints) override {return {};}
     // std::expected<void, std::string> parseHighway(YAML::Node highwayParams) override;
 
 };
@@ -187,7 +189,7 @@ class CheckpointedParser : public Parser {
     public:
     using Parser::Parser;
 
-    std::expected<void, std::string> parseInitialState(YAML::Node initialState) override;
+    std::expected<void, std::string> parseInitialState(YAML::Node initialState, const std::vector<double>& prevCheckpoints) override;
     std::expected<SimulatorInputs, std::string> parse() override;
 
 };
