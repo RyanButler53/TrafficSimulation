@@ -34,10 +34,10 @@ private:
     RandomGenerator::ptr vDesDist_;
 
     /// @brief Flows left in the hour
-    double flowsLeft_;
+    long flowsLeft_;
 
     /// @brief Timesteps left in the hour
-    double timestepsLeft_;
+    long timestepsLeft_;
 
     /// @brief Rate of vechicle inflow. Units of vehicles/hr
     /// @todo This will be a function of time

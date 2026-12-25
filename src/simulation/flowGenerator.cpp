@@ -6,7 +6,7 @@ FlowGenerator::FlowGenerator():rate_{0}{}
 
 FlowGenerator::FlowGenerator(double rate, double x0, std::shared_ptr<CarFactory> factory, double dt, std::shared_ptr<RngEngine> rng):
     rate_{rate}, rng_{rng},dist_{nullptr}, v0Dist_{nullptr}, vDesDist_{nullptr},
-    x0_{x0}, factory_{factory}, dt_{dt}, flowsLeft_{rate}, timestepsLeft_{3600.0/dt}
+    x0_{x0}, factory_{factory}, dt_{dt}, flowsLeft_{std::lround(rate)}, timestepsLeft_{std::lround(3600.0/dt)}
 {}
 
 double FlowGenerator::position() const {return x0_;}
@@ -44,7 +44,7 @@ FlowGeneratorState FlowGenerator::getState() const {
     s.distState_ = dist_->getState();
     s.v0State_ = v0Dist_->getState();
     s.vDesState_ = vDesDist_->getState();
-    s.numGens_ = static_cast<int>(std::roundl(time_/dt_));
+    s.numGens_ = std::lround(time_/dt_);
     s.rngState_ = rng_->getState();
     return s;
 }
@@ -57,9 +57,9 @@ std::optional<Car> FlowGenerator::generateFlow(double rearPosition, double vlead
 
     std::optional<Car> c = std::nullopt;
 
-    double prob = flowsLeft_/timestepsLeft_;
-    
-    if ((rollRng(dist_) < prob) && rearPosition > x0_){
+    double prob = static_cast<double>(flowsLeft_)/timestepsLeft_;
+    double r = rollRng(dist_);
+    if ((r < prob) && rearPosition > x0_){
         --flowsLeft_;
         // If another car is nearby (within 5 seconds, adjust v0 to be the speed if the lead car)
         double v0 = rollRng(v0Dist_);
@@ -68,14 +68,14 @@ std::optional<Car> FlowGenerator::generateFlow(double rearPosition, double vlead
         }
         double vDes = rollRng(vDesDist_);
         c = std::make_optional<Car>(factory_->makeCar(x0_, v0, vDes, time_));
-        flowsLeft_ = std::clamp<double>(flowsLeft_, 0.0, rate_);
+        flowsLeft_ = std::clamp<long>(flowsLeft_, 0.0, rate_);
     }
     timestepsLeft_ -= 1;
 
     // Reset at the beginning of each hour. 
     if (timestepsLeft_ <= 0){
-        timestepsLeft_ = 3600.0/dt_;
-        flowsLeft_ = rate_;
+        timestepsLeft_ = std::lround(3600.0/dt_);
+        flowsLeft_ = std::lround(rate_);
     }
     time_ += dt_;
 
