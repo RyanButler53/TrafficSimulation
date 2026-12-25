@@ -1,6 +1,9 @@
 
 #include "testUtil.hpp"
 #include <fstream>
+#include <ranges>
+#include <format>
+#include <optional>
 #include "database/databaseInit.hpp"
 
 namespace TestUtil{
@@ -134,5 +137,80 @@ void conditionalFolderCleanup(std::vector<std::filesystem::path> folders){
         conditionalFolderCleanup(f);
     }
 }
+
+
+std::optional<std::string> getXVTFromFile(std::vector<XVTL>& xvts, std::filesystem::path file){
+    std::string line;
+    std::ifstream in(file);
+    if (!in.good()){
+        return std::make_optional(std::format("Error opening file: {}", strerror(errno)));
+    }
+    std::getline(in, line); // eat the first header line
+    while (std::getline(in, line)){
+        std::vector<double> values;
+        for (auto word : std::views::split(line, ',')) {
+            std::string_view token{word};
+            double r = -1;
+            std::from_chars(token.begin(), token.begin() + token.size(), r);
+            values.push_back(r);
+        }
+        if (values.size() < 4){
+            return std::format("Not enough values found in file: {} {} Line: {}", file, values.size(), line);
+            } else {
+            xvts.push_back({values[0], values[1], values[2], int(values[3])});
+        }
+    }
+    return std::nullopt;
+}
+
+/**
+ * @brief Converts a directory of time series data into a mapping of id -> XVTL. Stores all timestamps
+ * 
+ * @param directory 
+ * @return std::map<size_t, std::vector<XVTL>>  id -> snapshots
+ */
+std::optional<std::string> fromTimeSeries(std::filesystem::path directory, std::map<size_t, std::vector<XVTL>>& snapshots){
+    snapshots.clear();
+    for (std::filesystem::directory_entry file : std::filesystem::directory_iterator(directory)){
+        std::string fname = file.path().filename().string();
+        double t;
+        try {
+            t = std::stod(fname.substr(5, fname.size() - 3));
+        } catch(const std::exception& _){
+            // Exclude the stats and car metadata csvs
+            continue;
+        }
+        
+        std::ifstream in(file.path());
+        if (!in.good()){
+            return std::format("Error opening file: {}", std::strerror(errno));
+        }
+
+        std::string line;
+        std::getline(in, line); // eat the first header line
+        while (std::getline(in, line)){
+            std::vector<double> values;
+            for (auto word : std::views::split(line, ',')) {
+                std::string_view token{word};
+                double r = -1;
+                std::from_chars(token.begin(), token.begin() + token.size(), r);
+                values.push_back(r);
+            }
+            if (values.size() < 4){
+                return std::format("Not enough values found in file: {} {} Line: {}", file.path(), values.size(), line);
+            } else {
+                size_t id(values[0]);
+                if (!snapshots.contains(id)){
+                    snapshots.insert({id, {}});
+                }
+                snapshots[id].push_back({values[1], values[2], t, int(values[3])});
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+bool sortByTime(const XVTL& t1, const XVTL& t2){return t1.t < t2.t; };
+
 
 }

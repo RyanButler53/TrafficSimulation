@@ -5,7 +5,7 @@ jobinfo:
   time: 500
   logtype: time-series
   initial-timestamp: 200
-  previous: # Data about previous job
+  previous:
     logtype: "time-series"
     logdir: 2-lane-file
 

@@ -53,4 +53,26 @@ void conditionalFileCleanup(std::vector<std::string> files);
 void conditionalFolderCleanup(std::filesystem::path folder);
 void conditionalFolderCleanup(std::vector<std::filesystem::path> folders);
 
+// Querying File based data
+
+
+struct XVTL{
+    double x;
+    double v;
+    double t;
+    int l;
+};
+
+std::optional<std::string> getXVTFromFile(std::vector<XVTL>& xvts, std::filesystem::path file);
+
+/**
+ * @brief Converts a directory of time series data into a mapping of id -> XVTL. Stores all timestamps
+ * 
+ * @param directory 
+ * @return std::map<size_t, std::vector<XVTL>>  id -> snapshots
+ */
+std::optional<std::string> fromTimeSeries(std::filesystem::path directory, std::map<size_t, std::vector<XVTL>>& snapshots);
+
+bool sortByTime(const XVTL& t1, const XVTL& t2);
+
 } // namespace TestUtil

@@ -78,6 +78,9 @@ TrafficTest(queuedJobTest queuedJob.cpp unit jobManager
                                              testutil
                                              simulation)
 
+TrafficTest(checkpointedFile checkpoints.cpp integration simulation
+                                                         testutil)
+
 if (CURL_FOUND)
     # Bring in Json Dependency
     message(STATUS "Found CURL: Fetching JSON and enabling API Test")
