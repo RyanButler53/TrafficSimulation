@@ -95,6 +95,7 @@ namespace FileState {
                          std::shared_ptr<Highway> hwy, 
                          double t);
 
+    std::expected<std::vector<double>, std::string> getValidCheckpoints(std::string folder);
 };
 
 /**

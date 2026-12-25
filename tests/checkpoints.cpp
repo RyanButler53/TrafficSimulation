@@ -112,7 +112,8 @@ TEST_F(FileCheckpoint, InvalidStart){
     YAML::Node checkpointConfig = getCheckpointConfig(450);
     std::string fname = std::format("checkpoint-{}.yaml",name());
     TestUtil::configToFile(checkpointConfig, fname);
-
-    ASSERT_FALSE(Traffic::Simulate(fname));
+    std::expected<void, std::string> simResult = Traffic::Simulate(fname);
+    ASSERT_FALSE(simResult);
+    EXPECT_EQ(simResult.error(), std::format("{:.3f} is an invalid checkpoint timestamp. Valid checkpoints are {}", 450.0, std::array{300,600,900}));
 }
 

@@ -16,6 +16,7 @@
 #include <cerrno>
 #include <cstring>
 #include <charconv>
+#include <system_error>
 #include <meta>
 #include <database/DBReader.hpp>
 
@@ -118,10 +119,30 @@ void FileState::setFlowGeneratorState(std::shared_ptr<Highway> highway, std::str
     }
 }
 
+std::expected<std::vector<double>, std::string> FileState::getValidCheckpoints(std::string folder){
+    std::vector<double> checkpoints;
+    for (auto checkpoint : std::filesystem::directory_iterator(std::format("{}/checkpoints", folder))){
+        std::string str = checkpoint.path().filename().string();
+        std::string_view sv(str.begin() + 13, str.end() - 4);
+        double time{};
+        auto [_, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), time);
+        if (ec != std::errc{}){
+            return std::unexpected(std::format("Error converting string: {}", sv));
+        }
+        checkpoints.push_back(time);
+    }
+    std::ranges::sort(checkpoints);
+    return checkpoints;
+}
+
+
+// INDIVIDUAL FILE STATE IMPLEMENTATION
+
 IndividualFileState::IndividualFileState(std::filesystem::path directory):folder_{directory}{}
 
 std::expected<void, std::string> IndividualFileState::populateHighway(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory){
 
+    
 
     auto csvFiles = std::filesystem::directory_iterator(folder_) 
                 | std::views::filter([](const auto& e) {
@@ -168,6 +189,13 @@ std::expected<void, std::string> IndividualFileState::populateHighway(std::share
     // Checkpoint data: Files are located in folder/checkpoints/checkpoint
     // Should check if t is a valid checkpoint 
     std::string fpath = std::format("{}/checkpoints/checkpoint_t={:.3f}.yml", folder_, t);
+    if (!std::filesystem::exists(fpath)){
+        auto cpoints = FileState::getValidCheckpoints(folder_);
+        if (!cpoints){
+            return std::unexpected(cpoints.error());
+        }
+        return std::unexpected(std::format("{:.3f} is an invalid checkpoint timestamp. Valid checkpoints are {}", t, *cpoints));
+    }
     factory->restoreState(FileState::getCarFactoryState(fpath));
 
     return FileState::getCarMetadata(folder_ / "car_stats.csv", std::move(keys))
