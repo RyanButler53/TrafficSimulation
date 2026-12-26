@@ -142,8 +142,6 @@ IndividualFileState::IndividualFileState(std::filesystem::path directory):folder
 
 std::expected<void, std::string> IndividualFileState::populateHighway(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory){
 
-    
-
     auto csvFiles = std::filesystem::directory_iterator(folder_) 
                 | std::views::filter([](const auto& e) {
         return (e.path().extension() == ".csv") && (e.path().filename() != "car_stats.csv");
@@ -187,13 +185,10 @@ std::expected<void, std::string> IndividualFileState::populateHighway(std::share
     std::unordered_set<size_t> keys = m_cars | std::views::keys | std::ranges::to<std::unordered_set>();
 
     // Checkpoint data: Files are located in folder/checkpoints/checkpoint
-    // Should check if t is a valid checkpoint 
     std::string fpath = std::format("{}/checkpoints/checkpoint_t={:.3f}.yml", folder_, t);
     if (!std::filesystem::exists(fpath)){
         auto cpoints = FileState::getValidCheckpoints(folder_);
-        if (!cpoints){
-            return std::unexpected(cpoints.error());
-        }
+        if (!cpoints){ return std::unexpected(cpoints.error()); }
         return std::unexpected(std::format("{:.3f} is an invalid checkpoint timestamp. Valid checkpoints are {}", t, *cpoints));
     }
     factory->restoreState(FileState::getCarFactoryState(fpath));
@@ -202,6 +197,8 @@ std::expected<void, std::string> IndividualFileState::populateHighway(std::share
         .transform([this, factory, highway, t](auto metadata) { FileState::populateHighway(metadata, m_cars, factory, highway, t); })
         .transform([highway, fpath]() { FileState::setFlowGeneratorState(highway, fpath); });
 }
+
+// TIME SERIES IMPLEMENTATION
 
 TimeSeriesFileState::TimeSeriesFileState(std::filesystem::path directory):folder_{directory}{}
 
@@ -246,6 +243,11 @@ std::expected<void, std::string> TimeSeriesFileState::populateHighway(std::share
         cars.insert({id, snap});
     }
     std::string fpath = std::format("{}/checkpoints/checkpoint_t={:.3f}.yml", folder_, t);
+    if (!std::filesystem::exists(fpath)){
+        auto cpoints = FileState::getValidCheckpoints(folder_);
+        if (!cpoints){ return std::unexpected(cpoints.error()); }
+        return std::unexpected(std::format("{:.3f} is an invalid checkpoint timestamp. Valid checkpoints are {}", t, *cpoints));
+    }
     factory->restoreState(FileState::getCarFactoryState(fpath));
 
     std::unordered_set<size_t> keys = cars | std::views::keys | std::ranges::to<std::unordered_set>();
@@ -253,6 +255,8 @@ std::expected<void, std::string> TimeSeriesFileState::populateHighway(std::share
         FileState::populateHighway(metadata, cars, factory, highway, t);
     }).transform([highway, fpath]() { FileState::setFlowGeneratorState(highway, fpath); });
 }
+
+// DATABASE IMPLEMENTATION
 
 DatabaseState::DatabaseState(std::string jobname, bool useTestDB):
     jobname_{jobname}, useTestDB_{useTestDB}{}

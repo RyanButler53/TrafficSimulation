@@ -6,26 +6,23 @@
 #include <vector>
 #include <meta>
 #include <gtest/gtest.h>
+#include <fstream>
 #include "testUtil.hpp"
 #include "sim/simulator.hpp"
 
 
-class FileCheckpoint : public ::testing::Test {
-
-    // Checkpoints at 300 and 600. We need to see if the end result after 900 seconds is the same. 
-    // Compare: Time Series vs File & DB. At Compare T = 0 start to T = 300 start to T = 600 start at t = 900
-    protected:
-
-
+namespace {
     std::string name(){
         const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
         return info->name();
     }
+}
 
+class FileCheckpoint : public ::testing::Test {
 
+    protected:
 
     YAML::Node getCheckpointConfig(int t) {
-
         YAML::Node cfg;
         cfg["jobinfo"]["jobname"] = std::format("t={}", t);
         cfg["jobinfo"]["type"] = "checkpointed";
@@ -42,8 +39,6 @@ class FileCheckpoint : public ::testing::Test {
     }
 
     void SetUp() override {
-        // Put each iundividual test in different folders
-
         // Run the Base 0->900 job
         YAML::Node fileLog = TestUtil::getConfigNode_3Lane();
         fileLog["jobinfo"]["jobname"] = "checkpoint-file-base";
@@ -63,7 +58,7 @@ class FileCheckpoint : public ::testing::Test {
             }) | std::views::transform([](auto entry){return entry.path();})
             | std::ranges::to<std::vector>();
         for (std::filesystem::path p : csvFiles){
-                auto xvtsResult = getXVTFromFile(fileValues, p);
+            getXVTFromFile(fileValues, p);
         }
 
         auto timestampFilter = [t](const TestUtil::XVTL& snapshot)->bool {return snapshot.t == t;};
@@ -80,7 +75,6 @@ class FileCheckpoint : public ::testing::Test {
     
         ASSERT_TRUE(Traffic::Simulate(fname));
     
-        // How do we read the time at t = 900;
         auto baseSim = snapshotsAtTimestamp(std::format("./checkpoint-test/{}/base", name()), 900);
         auto checkpt = snapshotsAtTimestamp(std::format("./checkpoint-test/{}/checkpoint{}", name(), t), 900);
         ASSERT_EQ(baseSim.size(), checkpt.size());
@@ -92,12 +86,11 @@ class FileCheckpoint : public ::testing::Test {
         }
     }
 
-    void TearDown() override{
+    void TearDown() override {
         TestUtil::conditionalFileCleanup(std::format("checkpoint-{}-base.yaml", name()));
         TestUtil::conditionalFileCleanup(std::format("checkpoint-{}.yaml", name()));
         TestUtil::conditionalFolderCleanup(std::format("./checkpoint-test/{}", name()));
     }
-
 };
 
 TEST_F(FileCheckpoint, Start300){
@@ -117,3 +110,113 @@ TEST_F(FileCheckpoint, InvalidStart){
     EXPECT_EQ(simResult.error(), std::format("{:.3f} is an invalid checkpoint timestamp. Valid checkpoints are {}", 450.0, std::array{300,600,900}));
 }
 
+class TimeSeriesCheckpoint : public ::testing::Test {
+
+protected:
+    YAML::Node getCheckpointConfig(int t) {
+        YAML::Node cfg;
+        cfg["jobinfo"]["jobname"] = std::format("t={}", t);
+        cfg["jobinfo"]["type"] = "checkpointed";
+        cfg["jobinfo"]["highway"] = "cpu";
+        cfg["jobinfo"]["time"] = 900;
+        cfg["jobinfo"]["logtype"] = "time-series";
+        cfg["jobinfo"]["logdir"] = std::format("./time-series/checkpoint-test/{}/checkpoint{}", name(), t);
+        cfg["jobinfo"]["initial-timestamp"] = t;
+
+        cfg["jobinfo"]["previous"]["logtype"] = "time-series";
+        cfg["jobinfo"]["previous"]["logdir"] = std::format("./time-series/checkpoint-test/{}/base", name());
+
+        return cfg;
+    }
+
+    std::vector<TestUtil::XVTL> snapshotsAtTimestamp(std::filesystem::path folder, int t){
+        std::vector<TestUtil::XVTL> fileValues;
+        std::map<size_t, std::vector<TestUtil::XVTL>> snapshots;
+
+        // File name is time_900.csv
+        std::filesystem::path csv =  folder / std::format("time_{}.csv", t);
+
+        std::ifstream in(csv);
+        if (!in.good()){
+            std::println("Error opening {}: {}", csv.string(), std::strerror(errno));
+            return {};
+        }
+    
+        std::string line;
+        std::getline(in, line); // eat the first line
+        while(std::getline(in, line)){
+            auto data = line | std::views::split(',') 
+            | std::views::transform([](auto part){
+                std::string_view sv(part.begin(), part.end());
+                double d{};
+                std::from_chars(sv.data(), sv.data() + sv.size(), d);
+                return d;
+                }) 
+            | std::ranges::to<std::vector>();
+            // data = [id, x, v, l]
+            fileValues.push_back(TestUtil::XVTL{data[1], data[2], double(t), int(data[3])});
+        }
+
+        auto cmp = [](const TestUtil::XVTL& s1, const TestUtil::XVTL& s2){return s1.x < s2.x;};
+        std::ranges::sort(fileValues, cmp);
+        return fileValues;
+    }
+
+    void evaluateCheckpoint(int t){
+        YAML::Node checkpointConfig = getCheckpointConfig(t);
+        std::string fname = std::format("./time-series/checkpoint-{}.yaml",name());
+        TestUtil::configToFile(checkpointConfig, fname);
+    
+        auto simResult = Traffic::Simulate(fname);
+        ASSERT_TRUE(simResult) << simResult.error();
+    
+        auto baseSim = snapshotsAtTimestamp(std::format("./time-series/checkpoint-test/{}/base", name()), 900);
+        auto checkpt = snapshotsAtTimestamp(std::format("./time-series/checkpoint-test/{}/checkpoint{}", name(), t), 900);
+        ASSERT_EQ(baseSim.size(), checkpt.size());
+        for (auto [snapBase, snapCheckpt] : std::views::zip(baseSim, checkpt)){
+            static constexpr auto ctx = std::meta::access_context::current();
+            template for (constexpr auto m : std::define_static_array(std::meta::nonstatic_data_members_of(^^TestUtil::XVTL, ctx))){
+                EXPECT_EQ(snapBase.[:m:], snapCheckpt.[:m:]);
+            }
+        }
+    }
+
+
+    void SetUp() override {
+        // Run the Base 0->900 job
+        YAML::Node fileLog = TestUtil::getConfigNode_3Lane();
+        fileLog["jobinfo"]["jobname"] = "checkpoint-ts-base";
+        fileLog["jobinfo"]["logtype"] = "time-series";
+        fileLog["jobinfo"]["logdir"] = std::format("./time-series/checkpoint-test/{}/base", name());
+        fileLog["jobinfo"]["checkpoints"] =  YAML::Load("[300, 600]");
+        std::filesystem::create_directories("./time-series");
+        std::string fname = std::format("./time-series/checkpoint-{}-base.yaml", name());
+        TestUtil::configToFile(fileLog, fname);
+        auto result = Traffic::Simulate(fname);
+        ASSERT_TRUE(result) << result.error();
+    }
+
+    void TearDown() override {
+        // TestUtil::conditionalFileCleanup(std::format("./time-series/checkpoint-{}-base.yaml", name()));
+        // TestUtil::conditionalFileCleanup(std::format("./time-series/checkpoint-{}.yaml", name()));
+        // TestUtil::conditionalFolderCleanup(std::format("./time-series/checkpoint-test/{}", name()));
+    }
+
+};
+
+TEST_F(TimeSeriesCheckpoint, Start300){
+    evaluateCheckpoint(300);
+}
+
+TEST_F(TimeSeriesCheckpoint, Start600){
+    evaluateCheckpoint(600);
+}
+
+TEST_F(TimeSeriesCheckpoint, InvalidStart){
+    YAML::Node checkpointConfig = getCheckpointConfig(450);
+    std::string fname = std::format("checkpoint-{}.yaml",name());
+    TestUtil::configToFile(checkpointConfig, fname);
+    std::expected<void, std::string> simResult = Traffic::Simulate(fname);
+    ASSERT_FALSE(simResult);
+    EXPECT_EQ(simResult.error(), std::format("{:.3f} is an invalid checkpoint timestamp. Valid checkpoints are {}", 450.0, std::array{300,600,900}));
+}
