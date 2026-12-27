@@ -22,10 +22,25 @@
 
 #include "sim/initialState.hpp"
 
-// File State utility functions
+// General initialize state for all logging forms
+void InitialStateGenerator::initializeState(const std::unordered_map<size_t, InitialStateGenerator::Metadata> &metadata,
+    const std::unordered_map<size_t, InitialStateGenerator::SnapshotData> &snapshots,
+    std::shared_ptr<CarFactory> factory, std::shared_ptr<Highway> hwy, double t) {
 
-std::expected<std::unordered_map<size_t, FileState::Metadata>, std::string> FileState::getCarMetadata(std::filesystem::path csv, std::unordered_set<size_t>&& ids){
-    std::unordered_map<size_t, FileState::Metadata> followData;
+// Sort the metadata and snapshot data by id
+std::vector<size_t> ids = metadata | std::ranges::to<std::map>() | std::views::keys  | std::ranges::to<std::vector>();
+std::vector<InitialStateGenerator::Metadata> meta = metadata | std::ranges::to<std::map>() | std::views::values | std::ranges::to<std::vector>();
+std::vector<InitialStateGenerator::SnapshotData> snap = snapshots | std::ranges::to<std::map>() | std::views::values | std::ranges::to<std::vector>();
+
+for (auto [id, followData, snapshot] : std::views::zip(ids, meta, snap)){
+Car c = factory->makeCar(id, snapshot.x, snapshot.v, followData.vdes, t, followData.a, followData.b, followData.c, followData.p);
+hwy->addCar(std::move(c), snapshot.lane);
+}
+}
+
+// Utility functions when restoring state from a file. 
+std::expected<std::unordered_map<size_t, InitialStateGenerator::Metadata>, std::string> FileState::getCarMetadata(std::filesystem::path csv, std::unordered_set<size_t>&& ids){
+    std::unordered_map<size_t, InitialStateGenerator::Metadata> followData;
     std::string line;
     std::ifstream in(csv);
     if (!in.good()){
@@ -49,7 +64,7 @@ std::expected<std::unordered_map<size_t, FileState::Metadata>, std::string> File
         // [id, a, b, c, p, vdes]
         size_t id(data[0]);
         if (ids.contains(id)){
-            FileState::Metadata follow{.a = data[1], .b = data[2], .c = data[3], .p = data[4], .vdes = data[5]};
+            InitialStateGenerator::Metadata follow{.a = data[1], .b = data[2], .c = data[3], .p = data[4], .vdes = data[5]};
             followData.insert({id, follow});
             ids.erase(id);
         }
@@ -59,25 +74,6 @@ std::expected<std::unordered_map<size_t, FileState::Metadata>, std::string> File
     } else {
         return std::unexpected(std::format("Metadata for Car IDs {} not found in stats csv!",  ids));
     }
-}
-
-void FileState::populateHighway(const std::unordered_map<size_t, FileState::Metadata>& metadata, 
-                                const std::unordered_map<size_t, FileState::SnapshotData>& snapshots,
-                                std::shared_ptr<CarFactory> factory,
-                                std::shared_ptr<Highway> hwy,
-                                double t){
-    
-    // Sort the metadata and snapshot data by id. Could make the data structures maps initially and skip the expensive sort
-    std::vector<size_t> ids = metadata | std::ranges::to<std::map>() | std::views::keys  | std::ranges::to<std::vector>();
-    std::vector<FileState::Metadata> meta = metadata | std::ranges::to<std::map>() | std::views::values | std::ranges::to<std::vector>();
-    std::vector<FileState::SnapshotData> snap = snapshots | std::ranges::to<std::map>() | std::views::values | std::ranges::to<std::vector>();
-
-    // Need ID. Where do we get ID from? 
-    for (auto [id, followData, snapshot] : std::views::zip(ids, meta, snap)){
-        Car c = factory->makeCar(id, snapshot.x, snapshot.v, followData.vdes, t, followData.a, followData.b, followData.c, followData.p);
-        hwy->addCar(std::move(c), snapshot.lane);
-    }
-
 }
 
 CarFactoryState  FileState::getCarFactoryState(std::string path){
@@ -172,7 +168,7 @@ std::expected<void, std::string> IndividualFileState::populateHighway(std::share
                 std::string fname = snapshotCsv.filename().string();
                 std::string_view sv(fname.begin()+3, fname.end()-4);
                 std::from_chars(sv.data(), sv.data()+sv.size(), id);
-                FileState::SnapshotData snap {.x = data[0], .v = data[1], .lane =lane};
+                InitialStateGenerator::SnapshotData snap {.x = data[0], .v = data[1], .lane =lane};
                 m_cars.insert({id, snap});
                 break;
             } else if (time > t){
@@ -194,7 +190,7 @@ std::expected<void, std::string> IndividualFileState::populateHighway(std::share
     factory->restoreState(FileState::getCarFactoryState(fpath));
 
     return FileState::getCarMetadata(folder_ / "car_stats.csv", std::move(keys))
-        .transform([this, factory, highway, t](auto metadata) { FileState::populateHighway(metadata, m_cars, factory, highway, t); })
+        .transform([this, factory, highway, t](auto metadata) { initializeState(metadata, m_cars, factory, highway, t); })
         .transform([highway, fpath]() { FileState::setFlowGeneratorState(highway, fpath); });
 }
 
@@ -225,7 +221,7 @@ std::expected<void, std::string> TimeSeriesFileState::populateHighway(std::share
         return std::unexpected(std::format("Error opening {}: {}", csv->path().string(), std::strerror(errno)));
     }
 
-    std::unordered_map<size_t, FileState::SnapshotData> cars;
+    std::unordered_map<size_t, InitialStateGenerator::SnapshotData> cars;
     std::string line;
     std::getline(in, line); // eat the first line
     while(std::getline(in, line)){
@@ -239,7 +235,7 @@ std::expected<void, std::string> TimeSeriesFileState::populateHighway(std::share
         | std::ranges::to<std::vector>();
         // data = [id, x, v, l]
         size_t id(data[0]);
-        FileState::SnapshotData snap {.x = data[1], .v = data[2], .lane =int(data[3])};
+        InitialStateGenerator::SnapshotData snap {.x = data[1], .v = data[2], .lane =int(data[3])};
         cars.insert({id, snap});
     }
     std::string fpath = std::format("{}/checkpoints/checkpoint_t={:.3f}.yml", folder_, t);
@@ -251,8 +247,8 @@ std::expected<void, std::string> TimeSeriesFileState::populateHighway(std::share
     factory->restoreState(FileState::getCarFactoryState(fpath));
 
     std::unordered_set<size_t> keys = cars | std::views::keys | std::ranges::to<std::unordered_set>();
-    return FileState::getCarMetadata(folder_ / "car_stats.csv", std::move(keys)).transform([cars, factory, highway, t](auto metadata){
-        FileState::populateHighway(metadata, cars, factory, highway, t);
+    return FileState::getCarMetadata(folder_ / "car_stats.csv", std::move(keys)).transform([this, cars, factory, highway, t](auto metadata){
+        initializeState(metadata, cars, factory, highway, t);
     }).transform([highway, fpath]() { FileState::setFlowGeneratorState(highway, fpath); });
 }
 
@@ -278,14 +274,14 @@ std::expected<void, std::string> DatabaseState::populateHighway(std::shared_ptr<
     if (!std::ranges::contains(*timestamps, t)) {
         return std::unexpected(std::format("{:.3f} is an invalid checkpoint timestamp. Valid checkpoints are {}", t, *timestamps));
     }
-    std::unordered_map<size_t, FileState::Metadata> carMeta;
-    std::unordered_map<size_t, FileState::SnapshotData> snapshotData;
+    std::unordered_map<size_t, InitialStateGenerator::Metadata> carMeta;
+    std::unordered_map<size_t, InitialStateGenerator::SnapshotData> snapshotData;
     for (const Snapshot& snap : snapshots->snapshots_[0]){
         // grab the metadata from each 
         size_t id = static_cast<size_t>(snap.id_);
         const CarMetadata& cm = metadata->at(id);
-        carMeta.insert({id, FileState::Metadata{cm.model_.a_, cm.model_.b_, cm.model_.c_, cm.politeness_, cm.vDes_}});
-        snapshotData.insert({id, FileState::SnapshotData{snap.x_, snap.v_, snap.l_}});
+        carMeta.insert({id, InitialStateGenerator::Metadata{cm.model_.a_, cm.model_.b_, cm.model_.c_, cm.politeness_, cm.vDes_}});
+        snapshotData.insert({id, InitialStateGenerator::SnapshotData{snap.x_, snap.v_, snap.l_}});
     }
     if (carMeta.size() != snapshots->snapshots_[0].size()){
         return std::unexpected(std::format("Metadata map is not the same size as snapshots! {}, {}", carMeta.size(), snapshots->snapshots_[0].size()));
@@ -293,13 +289,13 @@ std::expected<void, std::string> DatabaseState::populateHighway(std::shared_ptr<
 
     // How do we get the Car Factory state? And the Flow Generator state? 
     // If the initial states of factory are incorrect? 
-    return reader.queryCheckpoint(jobname_, t).transform([factory, highway, &carMeta, &snapshotData, t](Checkpoint checkpoint){
+    return reader.queryCheckpoint(jobname_, t).transform([this, factory, highway, &carMeta, &snapshotData, t](Checkpoint checkpoint){
         factory->restoreState(checkpoint.factoryState_);
         for (auto& [pos, generatorState] : checkpoint.flowStates_){
             auto [lane, x] = pos;
             highway->setFlowGeneratorRng(lane, x, generatorState);
         }
-        FileState::populateHighway(carMeta, snapshotData, factory, highway, t);
+        initializeState(carMeta, snapshotData, factory, highway, t);
 
     });
 

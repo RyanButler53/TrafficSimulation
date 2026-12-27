@@ -18,44 +18,13 @@
 
 /**
  * @brief Abstract class that encapsulates all the data needed to construct the initial state of the
- * highway. 
- * @details The current simulation running will be at time = 0, but the highway will be at time t. 
- * The pure virtual method in this class is @ref populateHighway() from some (derived class) defined
- * "sink" source where a previous run or discrete input. 
+ * highway. Derived classes implement a way to reconstruct the state from checkpoints from various forms
+ * of logging or from a discrete initial state
  * 
  */
 class InitialStateGenerator {
 
-
-    public: 
-
-    virtual ~InitialStateGenerator() {}
-
-    /**
-     * @brief Populates the provided highway with the state of the system at time t
-     * 
-     * @param highway empty highway object to populate
-     * @param t Time t. Derived classes determine how to interpret their data source to build the cars
-     * at this timestep. 
-     * @param factory Car factory to build the cars. Ensures that the correct driver model is used
-     * @return std::expected<void, std::string> Nothing on success, error string on error. Error string would be
-     * if a car is out of bounds or if two cars overlap. 
-     */
-    virtual std::expected<void, std::string> populateHighway(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) = 0;
-
-    /**
-     * @brief Sets the underlying RNG for the Car Factory and all Flow Generators. 
-     * 
-     */
-    // virtual std::expected<void, std::string> setRng(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) = 0;
-};
-
-/**
- * @brief Abstract class representing the File State. Provides utility functions for the IndividualFile
- * and Time Series File generators including CSV parsing utilities
- * 
- */
-namespace FileState {
+    public:
 
     /**
      * @brief Struct to hold car metadata parsed from the Car Metadata csv
@@ -79,22 +48,87 @@ namespace FileState {
         int lane;
     };
 
-    // Utility to parse car metadata.csv
-    std::expected<std::unordered_map<size_t, Metadata>, std::string> getCarMetadata(std::filesystem::path csv, std::unordered_set<size_t>&& ids);
 
-    // Utility to parse checkpoint.yml files
+    virtual ~InitialStateGenerator() {}
+
+    /**
+     * @brief Populates the provided highway with the state of the system at time t
+     * 
+     * @param highway empty highway object to populate
+     * @param t Time t. Derived classes determine how to interpret their data source to build the cars
+     * at this timestep. 
+     * @param factory Car factory to build the cars. Ensures that the correct driver model is used
+     * @return std::expected<void, std::string> Nothing on success, error string on error. Error string would be
+     * if a car is out of bounds or if two cars overlap. 
+     */
+    virtual std::expected<void, std::string> populateHighway(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) = 0;
+protected:
+
+    /**
+     * @brief Initializes the state of the highway from the metadata and snapshots
+     * 
+     * @param metadata Mapping between car id and metadata structs for all cars on the highway
+     * @param snapshots Car snapshots with initial positions of each car
+     * @param factory Car factory used to make the cars with given metadata and positions. 
+     * @param hwy Highway with empty lanes to fill. 
+     * @param t Timestamp of the checkpoint and initial timestamp of each car and flow generator. 
+     */
+    void initializeState(const std::unordered_map<size_t, InitialStateGenerator::Metadata>& metadata, 
+        const std::unordered_map<size_t, InitialStateGenerator::SnapshotData>& snapshots,
+        std::shared_ptr<CarFactory> factory,
+        std::shared_ptr<Highway> hwy, 
+        double t);
+
+};
+
+/**
+ * @brief Abstract class representing the File State. Provides utility functions for the IndividualFile
+ * and Time Series File generators including CSV parsing utilities
+ * 
+ */
+namespace FileState {
+
+
+    /**
+     * @brief Parses the car metadata in car_metadata.csv file. 
+     * 
+     * @param csv CSV file to parse
+     * @param ids IDs of cars to look for
+     * @return std::expected<std::unordered_map<size_t, InitialStateGenerator::Metadata>, std::string> Mapping of ids -> car metadata
+     */
+    std::expected<std::unordered_map<size_t, InitialStateGenerator::Metadata>, std::string> getCarMetadata(std::filesystem::path csv, std::unordered_set<size_t>&& ids);
+
+    /**
+     * @brief Utility to parse checkpoint.yml files and get state of the car factory
+     * 
+     * @param path Path to yaml file
+     * @return CarFactoryState object represeting the state of the car factory
+     */
     CarFactoryState getCarFactoryState(std::string path);
 
+    /**
+     * @brief Gets the state of all the flow generators from the checkpoint.yml file
+     * 
+     * @param path Path to yaml file
+     * @return std::map<std::pair<size_t, double>, FlowGeneratorState> Mapping of {lane, x} -> flow generator state with rng states
+     */
     std::map<std::pair<size_t, double>, FlowGeneratorState> getFlowGeneratorStates(std::string path);
 
+    /**
+     * @brief Sets the flow generator state for all flow generators in the highway. 
+     * 
+     * @param highway Highway to modify
+     * @param filepath Yaml checkpoint file containing the flow generators and car factory states. 
+     */
     void setFlowGeneratorState(std::shared_ptr<Highway> highway, std::string filepath);
 
-    void populateHighway(const std::unordered_map<size_t, Metadata>& metadata, 
-                         const std::unordered_map<size_t, SnapshotData>& snapshots,
-                         std::shared_ptr<CarFactory> factory,
-                         std::shared_ptr<Highway> hwy, 
-                         double t);
-
+  
+    /**
+     * @brief Gets all the valid checkpoints for the previous job. 
+     * 
+     * @param folder Checkpoints folder to search for checkpoint.yaml files in
+     * @return std::expected<std::vector<double>, std::string> Vector of timestamps on success, string error if unable to parse the filename
+     */
     std::expected<std::vector<double>, std::string> getValidCheckpoints(std::string folder);
 };
 
@@ -107,15 +141,12 @@ class IndividualFileState : public InitialStateGenerator {
 
 
     /// @brief Map holding car ids and data of cars found to be within the lane boundaries at the checkpoint timestamp
-    std::unordered_map<size_t, FileState::SnapshotData> m_cars;
+    std::unordered_map<size_t, InitialStateGenerator::SnapshotData> m_cars;
 
     public:
     IndividualFileState(std::filesystem::path directory);
 
     std::expected<void, std::string> populateHighway(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) override;
-
-    // std::expected<void, std::string> setRng(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) override;
-
 };
 
 /**
@@ -129,9 +160,6 @@ class TimeSeriesFileState : public InitialStateGenerator {
     TimeSeriesFileState(std::filesystem::path directory);
 
     std::expected<void, std::string> populateHighway(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) override;
-
-    // std::expected<void, std::string> setRng(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) override;
-
 };
 
 /**
@@ -146,9 +174,6 @@ class DatabaseState : public InitialStateGenerator {
     DatabaseState(std::string jobname, bool useTestDB);
 
     std::expected<void, std::string> populateHighway(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) override;
-
-    // std::expected<void, std::string> setRng(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory) override;
-
 };
 
 // /**

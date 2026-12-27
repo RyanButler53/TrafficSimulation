@@ -29,7 +29,7 @@ using Run = std::optional<int>;
  
 template <class B>
 concept CheckpointBackend = requires(YAML::Node& cfg, const std::string& test, Run run, int t) {
-    { B::kName } -> std::convertible_to<std::string_view>;
+    { B::logtype } -> std::convertible_to<std::string_view>;
     { B::configPrefix(test) } -> std::same_as<std::string>;
     { B::configureBase(cfg, test) } -> std::same_as<void>;
     { B::configureCheckpoint(cfg, test, t) } -> std::same_as<void>;
@@ -41,7 +41,7 @@ concept CheckpointBackend = requires(YAML::Node& cfg, const std::string& test, R
 // ---------------------------------------------------------------- File
  
 struct FileBackend {
-    static constexpr std::string_view kName = "File";
+    static constexpr std::string_view logtype = "File";
  
     static std::string dir(const std::string& test, Run run) {
         auto leaf = run ? std::format("checkpoint{}", *run) : std::string("base");
@@ -80,7 +80,7 @@ struct FileBackend {
 // ---------------------------------------------------------------- Time series
  
 struct TimeSeriesBackend {
-    static constexpr std::string_view kName = "TimeSeries";
+    static constexpr std::string_view logtype = "TimeSeries";
  
     static std::string dir(const std::string& test, Run run) {
         auto leaf = run ? std::format("checkpoint{}", *run) : std::string("base");
@@ -126,17 +126,17 @@ struct TimeSeriesBackend {
         return result;
     }
     static void prepare(const std::string&) {
-        std::filesystem::create_directories("./time-series");
+        std::filesystem::create_directories("./time-series/");
     }
     static void cleanup(const std::string& test) {
-        TestUtil::conditionalFolderCleanup(std::format("./time-series/checkpoint-test/{}", test));
+        TestUtil::conditionalFolderCleanup(std::format("./time-series/checkpoint-test/{}/", test));
     }
 };
  
 // ---------------------------------------------------------------- Database
  
 struct DatabaseBackend {
-    static constexpr std::string_view kName = "Database";
+    static constexpr std::string_view logtype = "Database";
  
     static std::string job(const std::string& test, Run run) {
         return test + (run ? "-checkpoint" : "-base");
@@ -248,7 +248,7 @@ protected:
  
 struct BackendNames {
     template <class B>
-    static std::string GetName(int) { return std::string(B::kName); }
+    static std::string GetName(int) { return std::string(B::logtype); }
 };
  
 using Backends = ::testing::Types<FileBackend, TimeSeriesBackend, DatabaseBackend>;
