@@ -101,7 +101,7 @@ struct TimeSeriesBackend {
     }
     static Snapshots snapshots(const std::string& test, Run run, int t) {
         std::filesystem::path csv =
-            std::filesystem::path(dir(test, run)) / std::format("time_{}.csv", t);
+            std::filesystem::path(dir(test, run)) / std::format("time_{:.3f}.csv", double(t));
         std::ifstream in(csv);
         if (!in) {
             std::println("Error opening {}: {}", csv.string(), std::strerror(errno));

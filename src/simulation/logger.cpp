@@ -246,7 +246,7 @@ std::expected<void, std::string> TimeSeriesLogger::writeSnapshots(DataPacket::pt
         std::sort(cur, endOfSegment, compareIds);
 
         // Write snapshots to disk in "segments"
-        fs::path fname = basePath() / fs::path("time_" + std::to_string(cur->t) + ".csv");
+        fs::path fname = basePath() / fs::path("time_" + std::format("{:.3f}",t)+ ".csv");
         std::ofstream logfile(fname);
         logfile << "id,x,v,l\n";
         for (;cur != endOfSegment; ++cur){
