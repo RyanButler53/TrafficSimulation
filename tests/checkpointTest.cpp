@@ -199,6 +199,10 @@ protected:
         cfg["cars"]["driverParams"]["p_stdev"] = 0.02;
 
         // Variable Flow parameters
+        for (YAML::Node lane : cfg["highway"]["lanes"]){
+            lane["flow"]["v0_stdev"] = 0.05;
+            lane["flow"]["vdes_stdev"] = 0.2;
+        }
 
         Backend::configureBase(cfg, name());
         cfg["jobinfo"]["checkpoints"] = YAML::Load("[300, 600]");
