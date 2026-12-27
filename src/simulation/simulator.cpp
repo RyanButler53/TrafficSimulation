@@ -84,10 +84,8 @@ std::expected<void, std::string> Simulator::mainLoop(){
     auto end = std::chrono::steady_clock::now();
     long ms = std::chrono::duration_cast<std::chrono::microseconds>((end - start)).count();
 
-    // Finish waiting for logging to finish
+    // Finish waiting for logging to finish and retake ownership of the logger
     auto logStatus = comms.completeStream().transform_error(Simulator::errorFunc("logging data"));
-
-    // Pass logger ownership back to the simulator. Can we combine this with the previous call to prevent forgetting this step? 
     logger_ = std::move(comms.logger());
 
     SimulationStats stats{double(ms / 1000000.0)};
