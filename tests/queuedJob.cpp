@@ -5,30 +5,31 @@
 #include <string>
 #include <format>
 
-#include "api/DBManager.hpp"
+#include "database/DBReader.hpp"
 #include "api/jobManager.hpp"
-#include "api/structs.hpp"
+#include "database/structs.hpp"
 #include "testUtil.hpp"
 #include "yaml-cpp/yaml.h"
 
 
 class QueuedJobTest : public ::testing::Test {
 
-    DBManager dbManager_{true};
+    DBReader dbManager_{true};
     protected:
     void SetUp() override {
         YAML::Node dbLog = TestUtil::getConfigNode();
-        dbLog["logtype"] = "test";
-        dbLog["jobname"] = "test-queued";
-        dbLog["seed"] = 133;
+        dbLog["jobinfo"]["logtype"] = "test";
+        dbLog["jobinfo"]["jobname"] = "test-queued";
+        dbLog["jobinfo"]["seed"] = 133;
 
         TestUtil::configToFile(dbLog, "test-queued.yml");
-        dbManager_.deleteJob("test-queued");
-        TestUtil::clearDB();
+        auto _ = dbManager_.deleteJob("test-queued").has_value();
+        TestUtil::clearDB(); 
     }
 
     void TearDown() override {
-        EXPECT_TRUE(dbManager_.deleteJob("test-queued").has_value());
+        auto deleteResult = dbManager_.deleteJob("test-queued");
+        EXPECT_TRUE(deleteResult.has_value()) << "Error deleting job: " << deleteResult.error();
         TestUtil::conditionalFileCleanup("test-queued.yml");
     }
 };
@@ -42,7 +43,7 @@ TEST_F(QueuedJobTest, QueryQueuedJob){
     EXPECT_EQ(job->second, "test-queued");
     EXPECT_EQ(j.status(jobid), JobStatus::QUEUED);
 
-    DBManager db(true);
+    DBReader db(true);
 
     std::expected<JobData, std::string> data = db.queryJobs("test-queued");
     ASSERT_TRUE(data.has_value()) << "Error querying the database: " << data.error();

@@ -11,11 +11,14 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include "packetTypes.hpp"
 
 /**
  * @brief Struct containing the minimum data about each car at a given timestep
  * @details Enough information to reconstruct and visualize the simulation with ffmpeg. 
- */struct CarSnapshot {
+ */
+
+ struct [[=PacketType::SNAPSHOT_DATA]]CarSnapshot {
     std::size_t id;  ///< Car id
     double x;        ///< Position
     double v;        ///< Velocity
@@ -27,7 +30,7 @@
  * @brief Struct containing data about a specific car
  * @details Data is specific to the car follow model and is consistent across all timesteps
  */
-struct CarData {
+struct [[=PacketType::CAR_DATA]]CarData {
     double a;     ///< Acceleration
     double b;     ///< Braking
     double c;     ///< Max braking in Gipps, min gap in IDM

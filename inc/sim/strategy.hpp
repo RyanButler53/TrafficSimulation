@@ -11,6 +11,7 @@
 
 #include <string>
 #include <functional>
+#include "shared/reflectionUtil.hpp"
 
  #pragma once
 
@@ -23,6 +24,10 @@ struct FollowModel {
     double maxbraking;
     double a, b, c;
     double vDes;
+
+    friend bool operator==(const FollowModel& f1, const FollowModel& f2) {
+        return equality::operatorEquals(f1, f2);
+    }
 };
 
 // Figure out cool way to unite this with a concept. So adding a new follow model is as easy as adding another "class"

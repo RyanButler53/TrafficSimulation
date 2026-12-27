@@ -25,54 +25,39 @@
 
 namespace fs = std::filesystem;
 
-
-void CarLogger::partition(std::vector<CarSnapshot>&& snapshots, std::unordered_map<size_t, std::vector<CarSnapshot>>& partitions){
-    for (CarSnapshot& snapshot : snapshots){
-        size_t id = snapshot.id;
-        if (!partitions.contains(id)){
-            partitions[id] = {};
-        }
-        partitions[id].push_back(std::move(snapshot));
+namespace {
+    consteval bool has_packet_type(std::meta::info r) {
+        return !std::meta::annotations_of_with_type(r, ^^PacketType).empty();
     }
-    for (auto& [_, logs] : partitions){
-        std::ranges::sort(logs, [](const CarSnapshot& c1, const CarSnapshot& c2){return c1.t < c2.t;});
+    
+    consteval PacketType packet_type_of(std::meta::info r) {
+        return std::meta::extract<PacketType>( std::meta::annotations_of_with_type(r, ^^PacketType).front());
     }
 }
 
-// Main loop
-std::expected<void, std::string> CarLogger::run(CommunicationsManager& comms){
-    DataType messageType = DataType::NO_DATA;
-    std::expected<void, std::string> writeResult;
-    std::stringstream errorMsgs;
-    while (messageType != DataType::END_OF_DATA){
-        DataPacket::ptr packet = comms.getPacket();
-        if (auto pkt = std::dynamic_pointer_cast<CarMetadataPacket>(packet)){
-            messageType = DataType::CAR_DATA;
-            writeResult = writeCars(pkt->moveData());
-        } else if (auto pkt = std::dynamic_pointer_cast<CarSnapshotPacket>(packet)){
-            messageType = DataType::SNAPSHOT_DATA;
-            writeResult = writeSnapshots(pkt->moveData());
-        } else if (auto pkt = std::dynamic_pointer_cast<EndOfData>(packet)){
-            messageType = DataType::END_OF_DATA;
-        }
+std::expected<void, std::string> CarLogger::logPacket(DataPacket::ptr packet){
 
-        if (!writeResult.has_value()){
-           errorMsgs << writeResult.error() << "\n";
+    PacketType pkt = packet->packetType();
+    std::expected<void, std::string> result;
+    template for (constexpr auto func : std::define_static_array(std::meta::members_of(^^CarLogger, std::meta::access_context::current()))) {
+        if constexpr (std::meta::is_pure_virtual(func) && has_packet_type(func)) {
+            if (pkt == packet_type_of(func)) {
+                return this->[:func:](packet);
+            }
         }
     }
-
-    std::string errMsg = errorMsgs.str();
-    return errMsg.empty() ? std::expected<void, std::string>() : std::unexpected(errMsg);
+    return {};
 }
 
 // FILE LOGGER
 
-FileLogger::FileLogger(std::string basepath):basepath_{basepath}{
+FileLogger::FileLogger(std::string basepath, std::filesystem::path config):basepath_{basepath}{
     // create the directory if it doesn't exist and clear it out if it does
     if (fs::exists(basepath_)){
         fs::remove_all(basepath);
     }
     fs::create_directories(basepath_);
+    fs::copy_file(config, basepath_ / config.filename());
 }
 
 std::filesystem::path FileLogger::basePath(){
@@ -93,7 +78,10 @@ std::expected<void, std::string> FileLogger::writeStats(SimulationStats s) {
     return {};
 }
 
-std::expected<void, std::string> FileLogger::writeCars(std::vector<CarData> data){
+std::expected<void, std::string> FileLogger::writeCars(DataPacket::ptr& carPacket){
+
+    std::vector<CarData> data = dynamic_cast<CarMetadataPacket*>(carPacket.get())->moveData();
+
     fs::path fname = basepath_ / fs::path("car_stats.csv");
     std::ranges::sort(data, [](const CarData& c1, const CarData& c2){return c1.id < c2.id;});
     if(!fs::exists(fname)){
@@ -107,6 +95,21 @@ std::expected<void, std::string> FileLogger::writeCars(std::vector<CarData> data
     }
     return {};
 }
+
+namespace {
+    std::expected<void, std::string> writeToYamlFile(YAML::Node node, std::string filetype, std::filesystem::path fname){
+        YAML::Emitter envyaml;
+        std::ofstream fileout(fname);
+        if (!fileout.is_open()){
+            return std::unexpected(std::format("Unable to open {} file!", filetype));
+        }
+        envyaml << node;
+        fileout << envyaml.c_str();
+        fileout.close();
+        return {};
+    }
+
+} // anonymous namespace 
 
 std::expected<void, std::string> FileLogger::logEnvironment(const Environment& env){
     YAML::Node node;
@@ -138,23 +141,60 @@ std::expected<void, std::string> FileLogger::logEnvironment(const Environment& e
     node["empty-segments"] = emptySegments;
 
     std::filesystem::path fname = basepath_ / "environment.yml";
-    YAML::Emitter envyaml;
-    std::ofstream fileout(fname);
-    if (!fileout.is_open()){
-        return std::unexpected("Unable to open environment file!");
+    return writeToYamlFile(node, "environment", fname);
+}
+
+std::expected<void, std::string> FileLogger::logCheckpoints(DataPacket::ptr& checkpointPacket){
+    std::vector<Checkpoint> cpoints = dynamic_cast<CheckpointPacket*>(checkpointPacket.get())->moveData();
+
+    std::expected<void, std::string> result;
+    std::error_code ec;
+    std::filesystem::create_directory(basepath_ / "checkpoints", ec);
+    if (ec){
+        return std::unexpected(std::format("Error creating directories: {}", ec.message()));
     }
-    envyaml << node;
-    fileout << envyaml.c_str();
-    fileout.close();
+    for (auto checkpoint : cpoints){
+        YAML::Node node;
+        node["timestamp"] = checkpoint.timestamp_;
+        YAML::Node carFactory, flowGenerators;
+    
+        // Car Factory
+        static constexpr auto ctx = std::meta::access_context::current();
+        template for (constexpr std::meta::info mem : std::define_static_array(std::meta::nonstatic_data_members_of(^^CarFactoryState, ctx))){
+            carFactory[std::meta::identifier_of(mem)] = checkpoint.factoryState_.[:mem:];
+        }
+        node["car-factory"] = carFactory;
+    
+        // Flow Generators
+        for (auto& [id, flowGen] : checkpoint.flowStates_){
+            YAML::Node flowNode;
+            auto [lane, x] = id;
+            flowNode["lane"] = lane;
+            flowNode["position"] = x;
+            template for (constexpr std::meta::info mem : std::define_static_array(std::meta::nonstatic_data_members_of(^^FlowGeneratorState, ctx))){
+                flowNode[std::meta::identifier_of(mem)] = flowGen.[:mem:];
+            }
+            flowGenerators.push_back(flowNode);
+        }
+        node["flow-generators"] = flowGenerators;
+        
+        std::string fname = std::format("checkpoint_t={:.3f}.yml", checkpoint.timestamp_);
+        std::filesystem::path fpath = basepath_ / "checkpoints" / fname;
+        result = writeToYamlFile(node, std::format("Checkpoint t = {}", checkpoint.timestamp_), fpath);
+        if (!result){
+            return result;
+        }
+    }
     return {};
 }
 
 // INDIVIDUAL CAR BASED FILE LOGGER
-std::expected<void, std::string> IndividualCarLogger::writeSnapshots(std::vector<CarSnapshot> snapshots){
+std::expected<void, std::string> IndividualCarLogger::writeSnapshots(DataPacket::ptr& snapshotPacket){
+
+    std::vector<CarSnapshot> snapshots = dynamic_cast<CarSnapshotPacket*>(snapshotPacket.get())->moveData();
 
     std::unordered_map<size_t, std::vector<CarSnapshot>> byCar;
     partition(std::move(snapshots), byCar);
-    size_t n = byCar.size();
     for (const auto& [i, cars] : byCar){
         // If file doesn't exist, make it
         fs::path fname = basePath() / fs::path("car" + std::to_string(i) + ".csv");
@@ -172,8 +212,23 @@ std::expected<void, std::string> IndividualCarLogger::writeSnapshots(std::vector
     return {};
 }
 
+void IndividualCarLogger::partition(std::vector<CarSnapshot>&& snapshots, std::unordered_map<size_t, std::vector<CarSnapshot>>& partitions){
+    for (CarSnapshot& snapshot : snapshots){
+        size_t id = snapshot.id;
+        if (!partitions.contains(id)){
+            partitions[id] = {};
+        }
+        partitions[id].push_back(std::move(snapshot));
+    }
+    for (auto& [_, logs] : partitions){
+        std::ranges::sort(logs, [](const CarSnapshot& c1, const CarSnapshot& c2){return c1.t < c2.t;});
+    }
+}
+
 // FILE TIME SERIES LOGGER
-std::expected<void, std::string> TimeSeriesLogger::writeSnapshots(std::vector<CarSnapshot> snapshots) {
+std::expected<void, std::string> TimeSeriesLogger::writeSnapshots(DataPacket::ptr& snapshotPacket) {
+
+    std::vector<CarSnapshot> snapshots = dynamic_cast<CarSnapshotPacket*>(snapshotPacket.get())->moveData();
 
     // All snapshots coming from the comms library as a block with many timestamps together
     // Split into segments and write to disk
@@ -191,7 +246,7 @@ std::expected<void, std::string> TimeSeriesLogger::writeSnapshots(std::vector<Ca
         std::sort(cur, endOfSegment, compareIds);
 
         // Write snapshots to disk in "segments"
-        fs::path fname = basePath() / fs::path("time_" + std::to_string(cur->t) + ".csv");
+        fs::path fname = basePath() / fs::path("time_" + std::format("{:.3f}",t)+ ".csv");
         std::ofstream logfile(fname);
         logfile << "id,x,v,l\n";
         for (;cur != endOfSegment; ++cur){
@@ -216,7 +271,7 @@ DBLogger::DBLogger(std::string jobname, std::string config, bool test):
     }
 }
 
-std::expected<std::shared_ptr<DBLogger>, std::string> DBLogger::make(std::string jobname, std::string config, std::string followType, bool test){
+std::expected<std::unique_ptr<DBLogger>, std::string> DBLogger::make(std::string jobname, std::string config, std::string followType, bool test){
     DBLogger* logger = new DBLogger(jobname, config, test);
     auto init = Database::initDB(test);
     if (!init){return std::unexpected("Error initializing database: " + init.error());}
@@ -231,7 +286,7 @@ std::expected<std::shared_ptr<DBLogger>, std::string> DBLogger::make(std::string
         if (!res.empty()){
             return std::unexpected(std::format("Job with provided jobname {} already exists! Submit job with a different job name", jobname));
         }
-        // Read in entire config file (1KB) into memory and store in database
+        // Read in entire config file (<1KB) into memory and store in database
         std::ifstream cfgin(config);
         size_t n = std::filesystem::file_size(config);
         std::string inputfile;
@@ -245,10 +300,12 @@ std::expected<std::shared_ptr<DBLogger>, std::string> DBLogger::make(std::string
     } catch(const std::exception& e) {
         std::unexpected(std::format("Error setting up database: {}",e.what()));
     }
-    return std::shared_ptr<DBLogger>(logger);
+    return std::unique_ptr<DBLogger>(logger);
 }
 
- std::expected<void, std::string> DBLogger::writeSnapshots(std::vector<CarSnapshot> snapshots) {
+ std::expected<void, std::string> DBLogger::writeSnapshots(DataPacket::ptr& snapshotPacket) {
+
+    std::vector<CarSnapshot> snapshots = dynamic_cast<CarSnapshotPacket*>(snapshotPacket.get())->moveData();
 
     if (snapshots.empty()){
         return std::unexpected("No cars!");
@@ -269,9 +326,11 @@ std::expected<std::shared_ptr<DBLogger>, std::string> DBLogger::make(std::string
     return {};
 }
 
-std::expected<void, std::string> DBLogger::writeCars(std::vector<CarData> cars) {
+std::expected<void, std::string> DBLogger::writeCars(DataPacket::ptr& carPacket) {
+
+    std::vector<CarData> cars = dynamic_cast<CarMetadataPacket*>(carPacket.get())->moveData();
+
     pqxx::connection connect(connectionStr_);
-    // Add rows for all the new cars seen. This breaks when splitting up writing into 2 or more steps
     try {
         pqxx::work tx(connect);
         for (CarData& cdata : cars){
@@ -337,6 +396,37 @@ std::expected<void, std::string> DBLogger::logEnvironment(const Environment& env
         return std::unexpected(std::format("Error adding lane segments to the database: {}", e.what()));
     }
     
+    return {};
+}
+
+std::expected<void, std::string> DBLogger::logCheckpoints(DataPacket::ptr& checkpointPacket){
+
+    std::vector<Checkpoint> cpoints = dynamic_cast<CheckpointPacket*>(checkpointPacket.get())->moveData();
+    for (auto checkpoint : cpoints){
+        try  {
+            pqxx::connection connect(connectionStr_);
+            pqxx::work tx(connect);
+            const CarFactoryState& factory = checkpoint.factoryState_;
+
+            tx.exec(
+                "INSERT INTO CarFactories (jobID, time, rng, aDist, bDist, cDist, pDist, nextCarId)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8)", 
+                pqxx::params{jobid_, checkpoint.timestamp_, factory.rng_, factory.a_dist_, 
+                             factory.b_dist_, factory.c_dist_, factory.p_dist_, factory.nextCarId_});
+
+            // Is it ever possible to reflect on a struct, set its members to a database with a primary key annotation? 
+            for (const auto& [id, fState] : checkpoint.flowStates_){
+                tx.exec(
+                    "INSERT INTO flowGenerators (jobId, time, lane, x, genDist, v0Dist, vDesDist, genAttempts, rng, flowsLeft, timestepsLeft) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                    pqxx::params{jobid_, checkpoint.timestamp_, id.first, id.second,
+                                 fState.distState_, fState.v0State_, fState.vDesState_,
+                                 fState.numGens_, fState.rngState_, fState.flows_,
+                                 fState.timestamps_});
+            }
+            tx.commit();
+        } catch(const std::exception& e) {
+            return std::unexpected(std::format("Error adding Car Factory and Flow Generation states to the database: {}", e.what()));
+        }
+    }
     return {};
 }
 

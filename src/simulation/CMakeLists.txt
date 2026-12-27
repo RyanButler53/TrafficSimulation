@@ -5,6 +5,10 @@ FetchContent_Declare(
   GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
   GIT_TAG master
 )
+
+# Turn off extra binaries in YAML-cpp build system
+set(YAML_CPP_BUILD_CONTRIB OFF)
+set(YAML_CPP_BUILD_TOOLS OFF)
 FetchContent_MakeAvailable(yaml-cpp)
 
 set (SHARED_SRC
@@ -12,18 +16,20 @@ set (SHARED_SRC
     flowGenerator.cpp
     highway.cpp
     strategy.cpp
-    laneInfo.cpp)
+    laneInfo.cpp
+    packetStream.cpp
+    random.cpp)
 
 set (SETUP_SRC
-    carFactory.cpp
     parserFactory.cpp
     parser.cpp
+    initialState.cpp
     )
 
 set (SIMULATION_SRC
     logger.cpp
-    compression.cpp
-    simulator.cpp)
+    simulator.cpp
+    packetStream.cpp)
 
 find_package(libpqxx CONFIG REQUIRED)
 

@@ -1,5 +1,5 @@
 /**
- * @file DBManager.cpp
+ * @file DBReader.cpp
  * @author Ryan Butler
  * @brief Implements the DB Reader class
  * @version 0.1
@@ -9,14 +9,14 @@
  * 
  */
 
-#include "api/DBManager.hpp"
+#include "database/DBReader.hpp"
 #include <format>
 #include <iostream>
 #include <pqxx/pqxx>
 #include <unordered_map>
 #include <cstdlib> 
 
-DBManager::DBManager(bool testDB){
+DBReader::DBReader(bool testDB){
     if (testDB){
         connectionStr_ = "host=localhost port=5432 dbname=trafficDBTest";
     } else {
@@ -30,8 +30,6 @@ std::expected<pqxx::connection, std::string> getConnection(std::string connStr){
     try {   
         return pqxx::connection(connStr);
     } catch(const std::exception& e) {
-        std::cout << "Error connecting to the database" << std::endl;
-        std::cerr << e.what() << '\n';
         return std::unexpected(std::format("Error Connecting to the database: {}", e.what()));
     }
 }
@@ -40,7 +38,7 @@ std::expected<pqxx::connection, std::string> getConnection(std::string connStr){
 
 // JOB DATA
 
-std::expected<JobData, std::string> DBManager::queryJobs(std::string jobname){
+std::expected<JobData, std::string> DBReader::queryJobs(std::string jobname){
     std::string querystr = std::format("SELECT jobname, configfile, status, error, followModel, numCars, runtime FROM TrafficJobs WHERE jobname = '{}'", jobname);
 
     auto connect = getConnection(connectionStr_);
@@ -76,7 +74,7 @@ std::expected<JobData, std::string> DBManager::queryJobs(std::string jobname){
     return JobData{name, cfgfile, error, status, followModel, numCars, runtime};
 }
 
-std::expected<std::vector<JobData>, std::string> DBManager::queryJobs(){
+std::expected<std::vector<JobData>, std::string> DBReader::queryJobs(){
     std::string querystr = std::format("SELECT jobname, configfile, status, error, followModel, numCars, runtime FROM TrafficJobs");
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
@@ -95,7 +93,7 @@ std::expected<std::vector<JobData>, std::string> DBManager::queryJobs(){
 
 // CAR METADATA
 
-std::expected<CarMetadata, std::string>  DBManager::queryCars(std::string jobname, int carid){
+std::expected<CarMetadata, std::string>  DBReader::queryCars(std::string jobname, int carid){
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
     pqxx::work tx{*connect};
@@ -118,7 +116,7 @@ std::expected<CarMetadata, std::string>  DBManager::queryCars(std::string jobnam
     }
 }
 
-std::expected<std::vector<CarMetadata>, std::string> DBManager::queryCars(std::string jobname){
+std::expected<std::vector<CarMetadata>, std::string> DBReader::queryCars(std::string jobname){
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
     pqxx::work tx{*connect};
@@ -143,7 +141,7 @@ std::expected<std::vector<CarMetadata>, std::string> DBManager::queryCars(std::s
 
 // RAW DATA 
 
-std::expected<RawData, std::string>  DBManager::queryData(std::string jobname, int carid){
+std::expected<RawData, std::string>  DBReader::queryData(std::string jobname, int carid){
     std::string querystr = std::format("SELECT x, v, t, lane FROM snapshotData INNER JOIN TrafficJobs ON TrafficJobs.JobID = snapshotData.jobid WHERE TrafficJobs.jobname = '{}' and snapshotData.carid = {} ORDER BY snapshotData.t ASC", jobname, carid);
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
@@ -168,7 +166,7 @@ std::expected<RawData, std::string>  DBManager::queryData(std::string jobname, i
     return raw;
 }
 
-std::expected<std::vector<RawData>, std::string> DBManager::queryData(std::string jobname){
+std::expected<std::vector<RawData>, std::string> DBReader::queryData(std::string jobname){
 
     std::string querystr = std::format("SELECT carid, x, v, t, lane FROM snapshotData INNER JOIN TrafficJobs ON TrafficJobs.JobID = snapshotData.jobid WHERE TrafficJobs.jobname = '{}' ORDER BY snapshotData.carid ASC, snapshotData.t ASC", jobname);
 
@@ -198,7 +196,7 @@ std::expected<std::vector<RawData>, std::string> DBManager::queryData(std::strin
     return alldata;
 }
 
-std::expected<TimeSeries, std::string> DBManager::queryData(std::string jobname, 
+std::expected<TimeSeries, std::string> DBReader::queryData(std::string jobname, 
     std::optional<double>x0, std::optional<double>x1,
     std::optional<double>t0, std::optional<double>t1){
 
@@ -230,7 +228,7 @@ std::expected<TimeSeries, std::string> DBManager::queryData(std::string jobname,
 }
 
 
-std::expected<Environment, std::string> DBManager::queryEnvironment(std::string jobname){
+std::expected<Environment, std::string> DBReader::queryEnvironment(std::string jobname){
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
     pqxx::work tx{*connect};
@@ -267,7 +265,67 @@ std::expected<Environment, std::string> DBManager::queryEnvironment(std::string 
     }
 }
 
-std::expected<std::vector<int>, std::string> DBManager::getJobId(std::string jobname) {
+std::expected<Checkpoint, std::string> DBReader::queryCheckpoint(std::string jobname, double t){
+    auto connect = getConnection(connectionStr_);
+    if (!connect){return std::unexpected(connect.error());}
+
+    Checkpoint check;
+    std::string factoryQuery = std::format("SELECT rng, aDist, bDist, cDist, pDist, nextCarId FROM carFactories INNER JOIN TrafficJobs ON TrafficJobs.jobID = carFactories.jobID WHERE TrafficJobs.jobname = '{}' AND carFactories.time = '{}'", jobname, t);
+    std::string flowQuery =  std::format("SELECT lane, x, genDist, v0Dist, vDesDist, genAttempts, rng, flowsLeft, timestepsLeft FROM flowGenerators INNER JOIN TrafficJobs ON TrafficJobs.JobID = flowGenerators.jobID WHERE TrafficJobs.jobname = '{}' and flowGenerators.time = '{}'", jobname, t);
+    pqxx::work tx{*connect};
+
+    try {
+        // Car Factory
+        pqxx::row factory = tx.exec(factoryQuery).one_row();
+        check.factoryState_.a_dist_ = factory["aDist"].as<std::string>();
+        check.factoryState_.b_dist_ = factory["bDist"].as<std::string>();
+        check.factoryState_.c_dist_ = factory["cDist"].as<std::string>();
+        check.factoryState_.p_dist_ = factory["pDist"].as<std::string>();
+        check.factoryState_.nextCarId_ = factory["nextCarId"].as<size_t>();
+        check.factoryState_.rng_ = factory["rng"].as<uint64_t>();
+
+        // Flow Generator;
+        pqxx::result flows = tx.exec(flowQuery);
+        for (const pqxx::row& r : flows){
+            FlowGeneratorState state;
+            state.distState_ = r["genDist"].as<std::string>();
+            state.v0State_ = r["v0Dist"].as<std::string>();
+            state.vDesState_ = r["vDesDist"].as<std::string>();
+            state.rngState_ = r["rng"].as<uint64_t>();
+            state.numGens_ = r["genAttempts"].as<int>();
+            state.flows_ = r["flowsLeft"].as<long>();
+            state.timestamps_ = r["timestepsLeft"].as<long>();
+
+            size_t lane = r["lane"].as<size_t>();
+            double position = r["x"].as<size_t>();
+            check.flowStates_.insert({std::make_pair(lane, position), state});
+        }
+    } catch(const std::exception& e)  {
+        return std::unexpected(std::format("Error querying for checkpoint at time t = {}: {}", t, e.what()));
+    }
+    check.timestamp_ = t;
+    return check;
+}
+
+std::expected<std::vector<double>, std::string> DBReader::queryValidCheckpoints(std::string jobname){
+    auto connect = getConnection(connectionStr_);
+    if (!connect){return std::unexpected(connect.error());}
+
+    std::string query = std::format("SELECT DISTINCT time FROM carFactories INNER JOIN TrafficJobs ON TrafficJobs.jobID = carFactories.jobID WHERE TrafficJobs.jobname = '{}' ORDER BY time", jobname);
+    pqxx::work tx{*connect};
+    std::vector<double> timestamps;
+    try {   
+        auto rows = tx.exec(query);
+        for (const pqxx::row& r : rows){
+            timestamps.push_back(r["time"].as<double>());
+        }
+    } catch(const std::exception& e) {
+        return std::unexpected(std::format("Error querying for valid checkpoints: {}", e.what()));
+    }
+    return timestamps;
+}
+
+std::expected<std::vector<int>, std::string> DBReader::getJobId(std::string jobname) {
     
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
@@ -288,7 +346,7 @@ std::expected<std::vector<int>, std::string> DBManager::getJobId(std::string job
     }
 }
 
-DBResponse DBManager::deleteJob(std::string jobname){
+DBResponse DBReader::deleteJob(std::string jobname){
 
     auto deleteJobByID = [this, &jobname](const std::vector<int>&  jobids) -> DBResponse {
         try {
@@ -296,7 +354,7 @@ DBResponse DBManager::deleteJob(std::string jobname){
                 auto connect = getConnection(connectionStr_);
                 if (!connect){return std::unexpected(connect.error());}
                 pqxx::work tx{*connect};
-                for (std::string table : {"snapshotData", "CarData", "laneSegments", "environment", "TrafficJobs"}){
+                for (std::string table : {"snapshotData", "CarData", "laneSegments", "environment", "flowGenerators", "carFactories", "TrafficJobs"}){
                     std::string querystr = std::format("DELETE FROM {} WHERE jobid = '{}'", table, id);
                     tx.exec(querystr);
                 }

@@ -10,18 +10,18 @@ std::expected<std::unique_ptr<Parser>, std::string>ParserFactory::makeParser(){
     }  
 
     std::string simtype = "";
-    if (cfg_["type"]){
-        simtype = cfg_["type"].as<std::string>();
+    if (cfg_["jobinfo"]["type"]){
+        simtype = cfg_["jobinfo"]["type"].as<std::string>();
     } else {
         return std::unexpected("type not found");
     }
     
     if (simtype == "continuous"){
         return std::make_unique<ContinuousParser>(cfg_, cfgpath_);
-    } else if (simtype == "discrete"){
-        return std::unexpected("Discrete simulations are no longer supported");
+    } else if (simtype == "checkpointed"){
+        return std::make_unique<CheckpointedParser>(cfg_, cfgpath_);
     } else {
-        return std::unexpected("\"type\" must be either continuous or discrete");
+        return std::unexpected("\"type\" must be either continuous or checkpointed");
     }
 
 }

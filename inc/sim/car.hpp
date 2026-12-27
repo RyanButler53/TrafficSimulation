@@ -16,6 +16,7 @@
 #include <expected>
 #include "strategy.hpp"
 #include "logStructs.hpp"
+#include "shared/reflectionUtil.hpp"
 
 class Car {
     /// @brief Unique id for each card
@@ -158,6 +159,7 @@ class Car {
         return pos_ < other.pos_;
     }
 
+    friend bool operator==(const Car& c1, const Car& c2) {
+        return equality::operatorEquals(c1, c2);
+    }
 };
-
-

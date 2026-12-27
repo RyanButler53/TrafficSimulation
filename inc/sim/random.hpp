@@ -12,6 +12,29 @@
 #include <random>
 #include <variant>
 #include <memory>
+#include <sstream>
+#include <charconv>
+
+/**
+ * @brief Wrapper around std::mt19937 to count actual engine rolls for reproducibility
+ * 
+ */
+struct RngEngine {
+    using result_type = std::mt19937::result_type;
+    static constexpr result_type min() { return std::mt19937::min(); }
+    static constexpr result_type max() { return std::mt19937::max(); }
+
+    result_type operator()();
+
+    std::mt19937 eng;
+    std::uint64_t draws = 0;
+
+    bool operator==(const RngEngine& other) const { return eng == other.eng;}
+
+    void discard(size_t n);
+
+    uint64_t getState() { return draws;}
+};
 
 /**
  * @brief Abstract class for randomness generators. 
@@ -29,7 +52,14 @@ struct RandomGenerator {
      * @param rng random number generator
      * @return double value
      */
-    virtual double getValue(std::mt19937& rng) = 0;
+    virtual double getValue(RngEngine& rng) = 0;
+
+    /**
+     * @brief Dumps the state of the generator to a string
+     * 
+     * @return std::string 
+     */
+    virtual std::string getState() = 0;
 
 };
 
@@ -49,12 +79,18 @@ class UniformDistribution : public RandomGenerator {
      * @param min Minimum value
      * @param max Maximum value
      */
-    UniformDistribution(double min, double max):
-        dist_{min, max}{}
+    UniformDistribution(double min, double max);
 
-    double getValue(std::mt19937& rng) override {
-        return dist_(rng);
-    }
+    /**
+     * @brief Construct a new Uniform Distribution from a serialized string
+     * 
+     * @param state 
+     */
+    UniformDistribution(std::string state);
+
+    double getValue(RngEngine& rng) override;
+
+    std::string getState() override;
 };
 
 /**
@@ -64,29 +100,16 @@ class UniformDistribution : public RandomGenerator {
 class NormalDistribution : public RandomGenerator {
 
     std::variant<std::normal_distribution<double>, double> dist_;
-
+    using Dist_t = std::normal_distribution<double>;
     public:
 
-    NormalDistribution(double mean, double stdev) {
-        if (stdev == 0.0){
-            dist_ = mean;
-        } else {
-            dist_ = std::normal_distribution<double>(mean, stdev);
-        }
-    }
+    NormalDistribution(double mean, double stdev);
 
-    double getValue(std::mt19937& rng) override {
-        if (std::holds_alternative<double>(dist_)){
-            return std::get<double>(dist_);
-        } else {
-            auto& dist = std::get<std::normal_distribution<double>>(dist_);
-            return dist(rng);
+    NormalDistribution(std::string state);
 
-        }
-    }
+    double getValue(RngEngine& rng) override;
 
-    double operator()(std::mt19937& rng){
-        return getValue(rng);
-    }
+    std::string getState() override;
 
+    double operator()(RngEngine& rng){ return getValue(rng); }
 };

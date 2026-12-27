@@ -1,5 +1,5 @@
 /**
- * @file DBManager.hpp
+ * @file DBReader.hpp
  * @brief defines the DB Reader class
  * Depends on Api's DTO definitions
  */
@@ -12,6 +12,7 @@
 #include <optional>
 #include "structs.hpp"
 #include "shared/environment.hpp"
+#include "shared/checkpoint.hpp"
 
 using DBResponse = std::expected<void, std::string>;
 
@@ -23,7 +24,7 @@ using DBResponse = std::expected<void, std::string>;
  * 
  */
 
-class DBManager {
+class DBReader {
 
     /**
      * @brief Connection string to connect to the database.
@@ -34,11 +35,11 @@ class DBManager {
 public:
 
     /**
-     * @brief Construct a new DBManager object.
+     * @brief Construct a new DBReader object.
      * @note By default, constructs a reader for the PROD database. 
      * @param testDB True to use the testDB, false to use prod DB
      */
-    DBManager(bool testDB = false);
+    DBReader(bool testDB = false);
     
     /**
      * @brief Queries for top level job information for a single job by name.
@@ -108,6 +109,22 @@ public:
     std::expected<Environment, std::string> queryEnvironment(std::string jobname);
 
     /**
+     * @brief Queries the database for the checkpoint at time t. 
+
+     * @param jobname Job name to find the checkpoint of
+     * @param t Timestamp of the checkpoint
+     * @return std::expected<Checkpoint, std::string> Checkpoint object fully populated if exists, error message on failure
+     */
+    std::expected<Checkpoint, std::string> queryCheckpoint(std::string jobname, double t);
+
+    /**
+     * @brief Queries the database for all valid checkpoints for the specified job name
+     * 
+     * @param jobname Jobname to search for
+     * @return std::expected<std::vector<double>, std::string> Timestamps of valid checkpoints on success, error string on failure
+     */
+    std::expected<std::vector<double>, std::string> queryValidCheckpoints(std::string jobname);
+    /**
      * @brief Gets the job id of a given job name. Can be used to check if a job already exists or not
      * 
      * @param jobname Job name to check
@@ -119,7 +136,7 @@ public:
      * @brief Deletes all jobs from the database matching the specified job name
      * 
      * @param jobname Jobname to delete. 
-     * @return std::expected<void, std::string> Nthing on success, error string on failure
+     * @return std::expected<void, std::string> Nothing on success, error string on failure or if the job is not present in the DB
      */
     std::expected<void, std::string> deleteJob(std::string jobname);
 

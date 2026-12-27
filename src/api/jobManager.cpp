@@ -47,10 +47,14 @@ std::expected<std::pair<uint32_t, std::string>, std::string> JobManager::submit(
         return std::unexpected("Input Checking Error: " + inputs.error());
     } 
     statuses_.push_back(JobStatus::QUEUED);
+
+    // Save job name before it gets moved into work queue
+    std::string jobname = inputs->jobname_;
+    
     // Return is always true since this work queue has no limit
-    workQueue_.try_push({inputs.value(), jobid_});
+    workQueue_.try_push(Job(std::move(std::move(inputs.value())), jobid_));
     ++jobid_;
-    return std::make_pair(jobid_ - 1, inputs->jobname_);
+    return std::make_pair(jobid_ - 1, jobname);
 }
 
 JobStatus JobManager::status(uint32_t id){
@@ -64,6 +68,6 @@ JobStatus JobManager::status(uint32_t id){
 // Runs the job
 JobStatus Job::operator()(){
     // Error message will go to the database/file depending on logging type
-    return Simulator(inputs_).run().transform([](){return JobStatus::DONE;}).value_or(JobStatus::ERROR);
+    return Simulator(std::move(inputs_)).run().transform([](){return JobStatus::DONE;}).value_or(JobStatus::ERROR);
 }
 

@@ -2,11 +2,11 @@
 
 #include <memory>
 #include <optional>
-#include <random>
 
 #include "carFactory.hpp"
 #include "car.hpp"
 #include "random.hpp"
+#include "shared/checkpoint.hpp"
 
 /**
  * @brief Class to encapsulate flow generation for each lane
@@ -20,7 +20,7 @@ private:
     std::shared_ptr<CarFactory> factory_;
 
     /// @brief Randomness generator
-    std::shared_ptr<std::mt19937> rng_;
+    std::shared_ptr<RngEngine> rng_;
 
     /// @brief Distribution for whether or not to generate a car. Typically a uniform distribution
     RandomGenerator::ptr dist_;
@@ -32,10 +32,10 @@ private:
     RandomGenerator::ptr vDesDist_;
 
     /// @brief Flows left in the hour
-    double flowsLeft_;
+    long flowsLeft_;
 
     /// @brief Timesteps left in the hour
-    double timestepsLeft_;
+    long timestepsLeft_;
 
     /// @brief Rate of vechicle inflow. Units of vehicles/hr
     /// @todo This will be a function of time
@@ -49,6 +49,8 @@ private:
 
     /// @brief Current timestep of the flow generator. 
     double time_{0.0};
+
+    inline double rollRng(const RandomGenerator::ptr& dist);
 
 public:
 
@@ -67,7 +69,7 @@ public:
      * @param dt Delta timestep of the simulation. Used to compute the instantaneous flow rate at the fiven time
      * @param rng Rng source for car generation distribution. 
      */
-    FlowGenerator(double rate, double x0, std::shared_ptr<CarFactory> factory,  double dt, std::shared_ptr<std::mt19937> rng);
+    FlowGenerator(double rate, double x0, std::shared_ptr<CarFactory> factory,  double dt, std::shared_ptr<RngEngine> rng);
     ~FlowGenerator() = default;
 
     /**
@@ -78,6 +80,29 @@ public:
      * @param mainDist Uniform 0-1 distribution. Parameterized for mocking
      */
     void setRng(RandomGenerator::ptr v0Dist, RandomGenerator::ptr vDesDist, RandomGenerator::ptr mainDist);
+
+    /**
+     * @brief Discards n generations of flow rng to achieve matching state between
+     * t = 0 runs and checkpointed runs
+     * 
+     * @param n Skips n generations of rng
+     * @param gens Number of flow generations to skip. Used to match floating point precision between generating cars and restoring. 
+     */
+    void restoreState(const FlowGeneratorState& state);
+
+    /**
+     * @brief Returns the number of rng rolls that the flow generator has rolled
+     * 
+     * @return size_t n
+     */
+    FlowGeneratorState getState() const;
+
+    /**
+     * @brief Gets the Car factory state. 
+     * 
+     * @return CarFactoryState 
+     */
+    CarFactoryState factoryState() const;
 
     /**
      * @brief Returns the position that cars are generated at
