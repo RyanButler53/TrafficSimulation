@@ -12,7 +12,7 @@
 #include <optional>
 #include "structs.hpp"
 #include "shared/environment.hpp"
-#include "shared/checkpoint.hpp" // This is a worrysome dependency
+#include "shared/checkpoint.hpp"
 
 using DBResponse = std::expected<void, std::string>;
 
