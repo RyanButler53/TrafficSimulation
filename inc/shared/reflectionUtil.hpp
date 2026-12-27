@@ -44,8 +44,6 @@ consteval std::span<const std::meta::info> filterByComparable(){
  * @note Requires to be a friend function of the class to use
  * unchecked() access context while finding members
  * @tparam T Type to compare
- * @param obj1 
- * @param obj2 
  * @return true if objects are equal, false otherwise
  */
 template <typename T>

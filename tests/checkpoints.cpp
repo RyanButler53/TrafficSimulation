@@ -265,4 +265,3 @@ TYPED_TEST(CheckpointTest, InvalidStart) {
               std::format("{:.3f} is an invalid checkpoint timestamp. Valid checkpoints are {}",
                           450.0, std::array{300, 600, 900}));
 }
- 

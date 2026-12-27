@@ -25,9 +25,7 @@ class Simulator {
     int thinning_;                        ///< Frequency of logging car snapshots. 
     std::vector<double> checkpointTimes_; ///< Timestamps to write out a checkpoint
 
-
     const size_t maxMemory_ = 1024 * 1024; ///< Set the max memory the simulation can hold at 1 MB
-    // CommunicationsManager comms_; ///< Communications handler for sending data to the logger
 
     // Store for logs. 
     std::vector<CarSnapshot> snapshots_; ///< Simulations internally stored snapshots of recent timesteps

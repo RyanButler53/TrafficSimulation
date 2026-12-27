@@ -51,7 +51,7 @@ struct Highway {
     /**
      * @brief Returns all the unlogged cars.
      */
-    virtual std::vector<CarData> logCars() = 0;
+    virtual std::vector<CarData> getUnloggedCars() = 0;
 
     /**
      * @brief Returns the lane environment of the highway.
@@ -170,7 +170,7 @@ class CpuHighway : public Highway {
 
     void checkpoint(double t, std::vector<Checkpoint>& checkpoint) override;
 
-    std::vector<CarData> logCars() override;
+    std::vector<CarData> getUnloggedCars() override;
 
     Environment environment() override;
 

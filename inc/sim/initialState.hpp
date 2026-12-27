@@ -22,14 +22,9 @@
  * of logging or from a discrete initial state
  * 
  */
-class InitialStateGenerator {
+struct InitialStateGenerator {
 
-    public:
-
-    /**
-     * @brief Struct to hold car metadata parsed from the Car Metadata csv
-     * 
-     */
+    /// @brief Struct to hold car metadata parsed from the Car Metadata csv
     struct Metadata {
         double a;
         double b; 
@@ -38,16 +33,12 @@ class InitialStateGenerator {
         double vdes;
     };
 
-    /**
-     * @brief Struct to hold snapshot data parsed from the specific 
-     * 
-     */
+    /// @brief Struct to hold snapshot data parsed from the specific 
     struct SnapshotData {
         double x;
         double v;
         int lane;
     };
-
 
     virtual ~InitialStateGenerator() {}
 
@@ -75,10 +66,7 @@ protected:
      */
     void initializeState(const std::unordered_map<size_t, InitialStateGenerator::Metadata>& metadata, 
         const std::unordered_map<size_t, InitialStateGenerator::SnapshotData>& snapshots,
-        std::shared_ptr<CarFactory> factory,
-        std::shared_ptr<Highway> hwy, 
-        double t);
-
+        std::shared_ptr<CarFactory> factory, std::shared_ptr<Highway> hwy, double t);
 };
 
 /**
@@ -87,7 +75,6 @@ protected:
  * 
  */
 namespace FileState {
-
 
     /**
      * @brief Parses the car metadata in car_metadata.csv file. 

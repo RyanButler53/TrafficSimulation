@@ -170,6 +170,16 @@ class CheckpointedParser : public Parser {
      */
     std::expected<YAML::Node, std::string> getPreviousConfig(YAML::Node jobinfo);
 
+    /**
+     * @brief Parses the jobinfo section of the config. Uses the previous config as a backup 
+     * Fills in highway type, dt, thinning, jobname, checkpoints and end time
+     * 
+     * @param prevCfg Previous config to use as a backup
+     * @return std::expected<void, std::string> Error message on error, nothing on success
+     */
+    std::expected<void, std::string> parseGeneral(YAML::Node prevCfg) override;
+
+    /// @brief Constructs a YAML::Node from a file or database logging source
     static std::expected<YAML::Node, std::string> findYamlFile(std::string filepath);
     static std::expected<YAML::Node, std::string> findYamlDatabase(std::string jobname, bool useTestDB);
 
@@ -178,10 +188,11 @@ class CheckpointedParser : public Parser {
         return ParseField<T>(primary, key).or_else([secondary, key](auto){return ParseField<T>(secondary, key);});
     }
 
+    // Data
+
     std::string previousConfigType_; ///< The logging type of the previous job
     double initialTimestamp_; ///< Initial timestamp
 
-    std::expected<void, std::string> parseGeneral(YAML::Node prevCfg) override;
 
     public:
     using Parser::Parser;

@@ -238,6 +238,3 @@ TEST_F(RegressionTest, FileHashEquivalence){
     ASSERT_EQ(hash, expectedHash);
 }
 #endif
-
-
-/// @brief Inherit from RegressionTest to get access to XVTL output parsing functions

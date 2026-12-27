@@ -36,7 +36,7 @@ namespace {
 }
 
 std::expected<void, std::string> CarLogger::logPacket(DataPacket::ptr packet){
-    // Need to figure out what to downcast it as
+
     PacketType pkt = packet->packetType();
     std::expected<void, std::string> result;
     template for (constexpr auto func : std::define_static_array(std::meta::members_of(^^CarLogger, std::meta::access_context::current()))) {
@@ -402,10 +402,8 @@ std::expected<void, std::string> DBLogger::logEnvironment(const Environment& env
 std::expected<void, std::string> DBLogger::logCheckpoints(DataPacket::ptr& checkpointPacket){
 
     std::vector<Checkpoint> cpoints = dynamic_cast<CheckpointPacket*>(checkpointPacket.get())->moveData();
-
     for (auto checkpoint : cpoints){
-        try
-        {
+        try  {
             pqxx::connection connect(connectionStr_);
             pqxx::work tx(connect);
             const CarFactoryState& factory = checkpoint.factoryState_;
@@ -423,11 +421,8 @@ std::expected<void, std::string> DBLogger::logCheckpoints(DataPacket::ptr& check
                                  fState.numGens_, fState.rngState_, fState.flows_,
                                  fState.timestamps_});
             }
-
             tx.commit();
-        }
-        catch(const std::exception& e)
-        {
+        } catch(const std::exception& e) {
             return std::unexpected(std::format("Error adding Car Factory and Flow Generation states to the database: {}", e.what()));
         }
     }

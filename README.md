@@ -80,19 +80,19 @@ JobID is a foreign key to the Job ID in the Traffic Jobs table. There should be 
 
 ### Flow Generation Data
 
-| jobId (int) | Time (float) | Lane (int) | Generation dist state (text) | Initial velocity dist state (text) | Desired velocity dist state (text) | Number of generation attempts (int) | RNG state (int) | Flow Gens Left | Timesteps Left
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Job id that the flow generator checkpoint belongs to | Timestep the checkpoint represents | Lane the flow generator generates cars in | State of the uniform distribution used to generate new cars | State of the normal distribution for determining a car's initial velocity | State of the normal distribution determining the desired velocity | Number of times the flow generator has tried to generate a car | State of the underlying RNG engine for flow generation | Cars left to be generated in the next hour interval. | Simulation timesteps left in the current hour
+| jobId (int) | Time (float) | Lane (int) | x (float)| Generation dist state (text) | Initial velocity dist state (text) | Desired velocity dist state (text) | Number of generation attempts (int) | RNG state (int) | Flow Gens Left | Timesteps Left |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Job id that the flow generator checkpoint belongs to | Timestep the checkpoint represents | Lane the flow generator generates cars in | X position of the flow generator | State of the uniform distribution used to generate new cars | State of the normal distribution for determining a car's initial velocity | State of the normal distribution determining the desired velocity | Number of times the flow generator has tried to generate a car | State of the underlying RNG engine for flow generation | Cars left to be generated in the next hour interval. | Simulation timesteps left in the current hour
 
 JobID is a foreign key to the JobID in the Traffic Jobs table. The combination of JobID, Time and Lane represents the primary key. 
 
 ### Car Factory Data
 
-| jobId (int) | Time (float) | RNG State (int) | Acceleration distribution state (text) | Braking distribution state (text) | C term distribution state (text) | Politeness distribution state (text)  |
-| --- | --- | --- | --- | --- | --- | --- |
-| Job id that the car factory checkpoint belongs to | Timestep the checkpoint represents | State of the rng engine used for car behavior parameters | State of normal distribution used for acceleration | State of normal distribution used for braking   | State of the normal distribution determining the C coefficient | State of normal distribution of lane changing politeness *p* |
+| jobId (int) | Time (float) | RNG State (int) | Acceleration distribution state (text) | Braking distribution state (text) | C term distribution state (text) | Politeness distribution state (text) | Next Car ID (int) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Job id that the car factory checkpoint belongs to | Timestep the checkpoint represents | State of the rng engine used for car behavior parameters | State of normal distribution used for acceleration | State of normal distribution used for braking   | State of the normal distribution determining the C coefficient | State of normal distribution of lane changing politeness *p* | ID of the next car generated without all follow model parameters and id supplied by function arguments |
 
-JobId is a foreign key to the JobID field in teh Traffic Jobs table. JobId + Time is a primary key pair. 
+JobId is a foreign key to the JobID field in the Traffic Jobs table. JobId + Time is a primary key pair. 
 
 # List of Api Endpoints
 

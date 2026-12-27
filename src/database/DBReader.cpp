@@ -269,7 +269,6 @@ std::expected<Checkpoint, std::string> DBReader::queryCheckpoint(std::string job
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
 
-    // Log warning message here if size is not exactly 1
     Checkpoint check;
     std::string factoryQuery = std::format("SELECT rng, aDist, bDist, cDist, pDist, nextCarId FROM carFactories INNER JOIN TrafficJobs ON TrafficJobs.jobID = carFactories.jobID WHERE TrafficJobs.jobname = '{}' AND carFactories.time = '{}'", jobname, t);
     std::string flowQuery =  std::format("SELECT lane, x, genDist, v0Dist, vDesDist, genAttempts, rng, flowsLeft, timestepsLeft FROM flowGenerators INNER JOIN TrafficJobs ON TrafficJobs.JobID = flowGenerators.jobID WHERE TrafficJobs.jobname = '{}' and flowGenerators.time = '{}'", jobname, t);

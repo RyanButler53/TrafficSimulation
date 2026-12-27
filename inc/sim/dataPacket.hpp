@@ -13,7 +13,7 @@
 
 #include <meta>
 #include "logStructs.hpp"
-#include "checkpoint.hpp"
+#include "shared/checkpoint.hpp"
 
 struct DataPacket {
 
@@ -26,7 +26,7 @@ struct DataPacket {
 template <typename Data_t>
 class CarDataPacket : public DataPacket {
 
-    std::vector<Data_t> data_; /// Vector of data for all the underlying data
+    std::vector<Data_t> data_; /// Vector holding the data of underlying type
     PacketType dType_;
     public:
 

@@ -22,7 +22,7 @@
 #include "shared/environment.hpp"
 #include "dataPacket.hpp"
 
-#include "checkpoint.hpp"
+#include "shared/checkpoint.hpp"
 
 
 /**
@@ -101,8 +101,6 @@ class CarLogger
      * @return std::expected<void, std::string> Nothing on success or an error message on failure
      */
     virtual std::expected<void, std::string> logEnvironment(const Environment& env) = 0;
-
-
 
 };
 

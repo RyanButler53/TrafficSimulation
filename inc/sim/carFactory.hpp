@@ -14,7 +14,7 @@
 #include <random>
 #include "car.hpp"
 #include "random.hpp"
-#include "checkpoint.hpp"
+#include "shared/checkpoint.hpp"
 
 /**
  * @brief Abstract Car Factory class. This class outlines the interface of all Car Factories that will create cars with 
@@ -51,7 +51,7 @@ public:
 
     /**
      * @brief Builds a car from ALL the necessary car data to construct the car -- no randomness necessary. 
-     * @note Does not increment the car_id counter since the car id is supplied by the car 
+     * @note Does not increment the car_id counter since the car id is supplied by parameter 
      * 
      * @param id Car ID of the car. 
      * @param x0 Initial position of the car.
@@ -65,14 +65,6 @@ public:
      * @return Car with specified attributes
      */
     virtual Car makeCar(size_t id, double x0, double v0, double vdes, double t0, double a, double b, double c, double p) = 0;
-
-    /**
-     * @brief Set the carID field. This is used for checkpointed starts where the carID needs to get set
-     * to the id of the next new car. Required to get matching results between full runs and checkpointed runs
-     * 
-     * @param id Id of the next car generated
-     */
-    void setCarID (size_t id) {carid_ = id;}
 
     /**
      * @brief Gets the state of the car factory; Returns the number of rng rolls and car id of the next car
@@ -130,7 +122,7 @@ Car CarFactoryImpl<F>::makeCar(double x0, double v0, double vdes, double t0) {
 
     // TODO: Remove 2 uses of C in FollowModel struct
     FollowModel m{makeFollowModel_(a, b, c, vdes), c, a, b, c, vdes};
-    // Make a follow model, return a function that curries 
+    // Make a follow model, return a function that curries in its constant values
     return Car(carid_++, x0, v0, t0, p, m);
 }
 
@@ -164,5 +156,4 @@ void CarFactoryImpl<F>::restoreState(const CarFactoryState& state){
     // Skip the rng generator forward to the restored state
     rng_.discard(state.rng_ - rng_.getState());
     carid_ = state.nextCarId_;
-
 }

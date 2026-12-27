@@ -24,16 +24,16 @@ void RngEngine::discard(size_t n){
 // Uniform Distribution
 
 UniformDistribution::UniformDistribution(double min, double max):
-dist_{min, max}{}
+    dist_{min, max}{}
 
 UniformDistribution::UniformDistribution(std::string state){
-std::stringstream ss;
-ss << state;
-ss >> dist_;
+    std::stringstream ss;
+    ss << state;
+    ss >> dist_;
 }
 
 double UniformDistribution::getValue(RngEngine& rng) {
-return dist_(rng);
+    return dist_(rng);
 }
 
 std::string UniformDistribution::getState() {

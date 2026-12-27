@@ -65,7 +65,7 @@ std::expected<void, std::string> Simulator::mainLoop(){
 
         // At 90% memory capacity, send to the logging thread
         if (snapshots_.size() > 0.9 * maxSnapshots_){
-            cars_ = highway_->logCars();
+            cars_ = highway_->getUnloggedCars();
             comms.send(std::exchange(cars_, {}));
             comms.send(std::exchange(snapshots_, {}));
             comms.send(std::exchange(checkpoints_, {}));
@@ -73,7 +73,7 @@ std::expected<void, std::string> Simulator::mainLoop(){
     }
     // Always make a checkpoint and grab car metadata on the LAST step of the simulation for error purposes. 
     highway_->checkpoint(t, checkpoints_);
-    cars_ = highway_->logCars();
+    cars_ = highway_->getUnloggedCars();
 
     comms.send(std::exchange(cars_, {}));
     comms.send(std::exchange(snapshots_, {}));
@@ -113,5 +113,4 @@ std::expected<void, std::string> Traffic::Simulate(std::string configfile){
     return parserFac.makeParser()
                     .and_then(std::mem_fn(&Parser::parse)) // this hits a DB. 
                     .and_then([](SimulatorInputs inputs){return Simulator(std::move(inputs)).run();});
-
 }

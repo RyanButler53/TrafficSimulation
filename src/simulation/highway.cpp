@@ -293,7 +293,7 @@ void CpuHighway::checkpoint(double t, std::vector<Checkpoint>& checkpoints){
     checkpoints.push_back(c);
 }
 
-std::vector<CarData> CpuHighway::logCars() {
+std::vector<CarData> CpuHighway::getUnloggedCars() {
     return std::exchange(unloggedCars_, {});
 }
 

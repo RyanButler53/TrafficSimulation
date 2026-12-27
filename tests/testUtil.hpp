@@ -53,9 +53,7 @@ void conditionalFileCleanup(std::vector<std::string> files);
 void conditionalFolderCleanup(std::filesystem::path folder);
 void conditionalFolderCleanup(std::vector<std::filesystem::path> folders);
 
-// Querying File based data
-
-
+// Utility functions for querying File based data and struct to contain logged snapshots for analysis
 struct XVTL{
     double x;
     double v;

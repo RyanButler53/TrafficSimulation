@@ -1,5 +1,5 @@
 /**
- * @file DBRanager.hpp
+ * @file DBReader.hpp
  * @brief defines the DB Reader class
  * Depends on Api's DTO definitions
  */
@@ -12,7 +12,7 @@
 #include <optional>
 #include "structs.hpp"
 #include "shared/environment.hpp"
-#include "sim/checkpoint.hpp" // This is a worrysome dependency
+#include "shared/checkpoint.hpp" // This is a worrysome dependency
 
 using DBResponse = std::expected<void, std::string>;
 
@@ -136,7 +136,7 @@ public:
      * @brief Deletes all jobs from the database matching the specified job name
      * 
      * @param jobname Jobname to delete. 
-     * @return std::expected<void, std::string> Nothing on success, error string on failure
+     * @return std::expected<void, std::string> Nothing on success, error string on failure or if the job is not present in the DB
      */
     std::expected<void, std::string> deleteJob(std::string jobname);
 

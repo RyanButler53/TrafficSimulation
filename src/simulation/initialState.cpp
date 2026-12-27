@@ -27,15 +27,15 @@ void InitialStateGenerator::initializeState(const std::unordered_map<size_t, Ini
     const std::unordered_map<size_t, InitialStateGenerator::SnapshotData> &snapshots,
     std::shared_ptr<CarFactory> factory, std::shared_ptr<Highway> hwy, double t) {
 
-// Sort the metadata and snapshot data by id
-std::vector<size_t> ids = metadata | std::ranges::to<std::map>() | std::views::keys  | std::ranges::to<std::vector>();
-std::vector<InitialStateGenerator::Metadata> meta = metadata | std::ranges::to<std::map>() | std::views::values | std::ranges::to<std::vector>();
-std::vector<InitialStateGenerator::SnapshotData> snap = snapshots | std::ranges::to<std::map>() | std::views::values | std::ranges::to<std::vector>();
+    // Sort the metadata and snapshot data by id
+    std::vector<size_t> ids = metadata | std::ranges::to<std::map>() | std::views::keys  | std::ranges::to<std::vector>();
+    std::vector<InitialStateGenerator::Metadata> meta = metadata | std::ranges::to<std::map>() | std::views::values | std::ranges::to<std::vector>();
+    std::vector<InitialStateGenerator::SnapshotData> snap = snapshots | std::ranges::to<std::map>() | std::views::values | std::ranges::to<std::vector>();
 
-for (auto [id, followData, snapshot] : std::views::zip(ids, meta, snap)){
-Car c = factory->makeCar(id, snapshot.x, snapshot.v, followData.vdes, t, followData.a, followData.b, followData.c, followData.p);
-hwy->addCar(std::move(c), snapshot.lane);
-}
+    for (auto [id, followData, snapshot] : std::views::zip(ids, meta, snap)){
+        Car c = factory->makeCar(id, snapshot.x, snapshot.v, followData.vdes, t, followData.a, followData.b, followData.c, followData.p);
+        hwy->addCar(std::move(c), snapshot.lane);
+    }
 }
 
 // Utility functions when restoring state from a file. 
@@ -139,10 +139,11 @@ IndividualFileState::IndividualFileState(std::filesystem::path directory):folder
 std::expected<void, std::string> IndividualFileState::populateHighway(std::shared_ptr<Highway> highway, double t, std::shared_ptr<CarFactory> factory){
 
     auto csvFiles = std::filesystem::directory_iterator(folder_) 
-                | std::views::filter([](const auto& e) {
-        return (e.path().extension() == ".csv") && (e.path().filename() != "car_stats.csv");
-    }) | std::views::transform([](auto entry){return entry.path();})
-       | std::ranges::to<std::vector>();
+        | std::views::filter([](const auto& e) {
+            return (e.path().extension() == ".csv") && (e.path().filename() != "car_stats.csv");
+            }) 
+        | std::views::transform([](auto entry){return entry.path();})
+        | std::ranges::to<std::vector>();
     // Store a map of the car IDs that are somewhere on the highway at time t
     for (const std::filesystem::path& snapshotCsv : csvFiles){
         std::ifstream in(snapshotCsv);
@@ -177,7 +178,6 @@ std::expected<void, std::string> IndividualFileState::populateHighway(std::share
         }
     }
 
-    // Have a map of the X, V, T positions for all valid IDs. Now need to parse the Car Metadata fields. 
     std::unordered_set<size_t> keys = m_cars | std::views::keys | std::ranges::to<std::unordered_set>();
 
     // Checkpoint data: Files are located in folder/checkpoints/checkpoint
@@ -287,8 +287,6 @@ std::expected<void, std::string> DatabaseState::populateHighway(std::shared_ptr<
         return std::unexpected(std::format("Metadata map is not the same size as snapshots! {}, {}", carMeta.size(), snapshots->snapshots_[0].size()));
     }
 
-    // How do we get the Car Factory state? And the Flow Generator state? 
-    // If the initial states of factory are incorrect? 
     return reader.queryCheckpoint(jobname_, t).transform([this, factory, highway, &carMeta, &snapshotData, t](Checkpoint checkpoint){
         factory->restoreState(checkpoint.factoryState_);
         for (auto& [pos, generatorState] : checkpoint.flowStates_){
@@ -298,6 +296,4 @@ std::expected<void, std::string> DatabaseState::populateHighway(std::shared_ptr<
         initializeState(carMeta, snapshotData, factory, highway, t);
 
     });
-
 }
-
