@@ -293,8 +293,9 @@ void CpuHighway::checkpoint(double t, std::vector<Checkpoint>& checkpoints){
     checkpoints.push_back(c);
 }
 
-std::vector<CarData> CpuHighway::getUnloggedCars() {
-    return std::exchange(unloggedCars_, {});
+void CpuHighway::getUnloggedCars(std::vector<CarData>& cars) {
+    cars.append_range(unloggedCars_);
+    unloggedCars_.clear();
 }
 
 void CpuHighway::setFlowGeneratorRng(size_t lane, double x, FlowGeneratorState state){
