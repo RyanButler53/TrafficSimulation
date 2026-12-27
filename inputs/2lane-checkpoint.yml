@@ -2,7 +2,7 @@ jobinfo:
   jobname: checkpoint
   type: "checkpointed"
   highway: "cpu"
-  time: 500
+  time: 2000
   logtype: time-series
   initial-timestamp: 200
   previous:

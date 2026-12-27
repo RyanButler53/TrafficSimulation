@@ -100,7 +100,7 @@ endif()
 add_executable(timing timing.cpp)
 target_link_libraries(timing PRIVATE simulation jobManager database pqxx_wrapper testutil)
 
-file(GLOB INPUT_FILES ${CMAKE_CURRENT_SOURCE_DIR}/../inputs/*.yml)
+file(GLOB INPUT_FILES ${CMAKE_CURRENT_SOURCE_DIR}/../inputs/cases/*.yml)
 
 foreach(input_file ${INPUT_FILES})
   cmake_path(GET input_file STEM test_name)
