@@ -78,7 +78,7 @@ TrafficTest(queuedJobTest queuedJob.cpp unit jobManager
                                              testutil
                                              simulation)
 
-TrafficTest(checkpoints checkpoints.cpp integration simulation
+TrafficTest(checkpointTest checkpointTest.cpp integration simulation
                                                          database
                                                          testutil)
 

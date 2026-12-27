@@ -408,9 +408,10 @@ std::expected<void, std::string> DBLogger::logCheckpoints(DataPacket::ptr& check
             pqxx::work tx(connect);
             const CarFactoryState& factory = checkpoint.factoryState_;
 
-            std::string query = std::format("INSERT INTO CarFactories (jobID, time, rng, aDist, bDist, cDist, pDist, nextCarId)\nVALUES ({}, {}, {}, {}, {}, {}, {}, {})",
-                                jobid_, checkpoint.timestamp_, factory.rng_, factory.a_dist_, factory.b_dist_, factory.c_dist_, factory.p_dist_, factory.nextCarId_);
-            tx.exec(query);
+            tx.exec(
+                "INSERT INTO CarFactories (jobID, time, rng, aDist, bDist, cDist, pDist, nextCarId)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8)", 
+                pqxx::params{jobid_, checkpoint.timestamp_, factory.rng_, factory.a_dist_, 
+                             factory.b_dist_, factory.c_dist_, factory.p_dist_, factory.nextCarId_});
 
             // Is it ever possible to reflect on a struct, set its members to a database with a primary key annotation? 
             for (const auto& [id, fState] : checkpoint.flowStates_){

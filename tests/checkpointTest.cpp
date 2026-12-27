@@ -191,6 +191,15 @@ protected:
         Backend::prepare(name());
  
         YAML::Node cfg = TestUtil::getConfigNode_3Lane();
+
+        // Heterogeneous traffic parameters
+        cfg["cars"]["driverParams"]["a_stdev"] = 0.1;
+        cfg["cars"]["driverParams"]["b_stdev"] = 0.2;
+        cfg["cars"]["driverParams"]["bmax_stdev"] = 0.2;
+        cfg["cars"]["driverParams"]["p_stdev"] = 0.02;
+
+        // Variable Flow parameters
+
         Backend::configureBase(cfg, name());
         cfg["jobinfo"]["checkpoints"] = YAML::Load("[300, 600]");
         TestUtil::configToFile(cfg, baseConfigPath());

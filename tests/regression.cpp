@@ -69,8 +69,6 @@ protected:
         TestUtil::conditionalFolderCleanup("file-test");
     }
 
-
-
     #ifdef WITH_OPEN_SSL
     std::string hashFile(std::filesystem::path filename){
         size_t fsize = std::filesystem::file_size(filename);
