@@ -9,6 +9,7 @@
 #include <fstream>
 #include "testUtil.hpp"
 #include "sim/simulator.hpp"
+#include "database/DBReader.hpp"
 
 
 namespace {
@@ -197,9 +198,9 @@ protected:
     }
 
     void TearDown() override {
-        // TestUtil::conditionalFileCleanup(std::format("./time-series/checkpoint-{}-base.yaml", name()));
-        // TestUtil::conditionalFileCleanup(std::format("./time-series/checkpoint-{}.yaml", name()));
-        // TestUtil::conditionalFolderCleanup(std::format("./time-series/checkpoint-test/{}", name()));
+        TestUtil::conditionalFileCleanup(std::format("./time-series/checkpoint-{}-base.yaml", name()));
+        TestUtil::conditionalFileCleanup(std::format("./time-series/checkpoint-{}.yaml", name()));
+        TestUtil::conditionalFolderCleanup(std::format("./time-series/checkpoint-test/{}", name()));
     }
 
 };
@@ -214,7 +215,117 @@ TEST_F(TimeSeriesCheckpoint, Start600){
 
 TEST_F(TimeSeriesCheckpoint, InvalidStart){
     YAML::Node checkpointConfig = getCheckpointConfig(450);
-    std::string fname = std::format("checkpoint-{}.yaml",name());
+    std::string fname = std::format("./time-series/checkpoint-{}.yaml",name());
+    TestUtil::configToFile(checkpointConfig, fname);
+    std::expected<void, std::string> simResult = Traffic::Simulate(fname);
+    ASSERT_FALSE(simResult);
+    EXPECT_EQ(simResult.error(), std::format("{:.3f} is an invalid checkpoint timestamp. Valid checkpoints are {}", 450.0, std::array{300,600,900}));
+}
+
+// Database Test
+
+class DatabaseCheckpoint : public ::testing::Test {
+
+    protected:
+        YAML::Node getCheckpointConfig(int t) {
+            YAML::Node cfg;
+            cfg["jobinfo"]["jobname"] = std::format("{}-checkpoint", name());
+            cfg["jobinfo"]["type"] = "checkpointed";
+            cfg["jobinfo"]["highway"] = "cpu";
+            cfg["jobinfo"]["time"] = 900;
+            cfg["jobinfo"]["logtype"] = "test";
+            cfg["jobinfo"]["initial-timestamp"] = t;
+    
+            cfg["jobinfo"]["previous"]["logtype"] = "test";
+            cfg["jobinfo"]["previous"]["jobname"] = std::format("{}-base", name());
+    
+            return cfg;
+        }
+    
+        std::vector<TestUtil::XVTL> snapshotsAtTimestamp(std::string jobname, int t){
+            DBReader reader(true);
+            std::expected<TimeSeries, std::string> rawdata = reader.queryData(jobname, std::nullopt, std::nullopt, t, t);
+            if (!rawdata){
+                std::println("Error querying for raw data for t = {}: {}", t, rawdata.error());
+                return {};
+            } else if (rawdata->snapshots_.empty()) {
+                std::println("Error querying for raw data for t = {}: No snapshots", t);
+                return {};
+            }
+            
+            std::vector<TestUtil::XVTL> result;
+            std::transform(rawdata->snapshots_[0].begin(), rawdata->snapshots_[0].end(), std::back_inserter(result), [t](Snapshot snapshot){
+                return TestUtil::XVTL(snapshot.x_, snapshot.v_, t, snapshot.l_);
+            });
+            return result;
+        }
+    
+        void evaluateCheckpoint(int t){
+            YAML::Node checkpointConfig = getCheckpointConfig(t);
+            std::string fname = std::format("database-checkpoint-{}.yaml", name());
+            TestUtil::configToFile(checkpointConfig, fname);
+        
+            auto simResult = Traffic::Simulate(fname);
+            ASSERT_TRUE(simResult) << simResult.error();
+        
+            auto baseSim = snapshotsAtTimestamp(std::format("{}-base", name()), 900);
+            auto checkpt = snapshotsAtTimestamp(std::format("{}-checkpoint", name()), 900);
+            ASSERT_EQ(baseSim.size(), checkpt.size());
+            for (auto [snapBase, snapCheckpt] : std::views::zip(baseSim, checkpt)){
+                static constexpr auto ctx = std::meta::access_context::current();
+                template for (constexpr auto m : std::define_static_array(std::meta::nonstatic_data_members_of(^^TestUtil::XVTL, ctx))){
+                    EXPECT_EQ(snapBase.[:m:], snapCheckpt.[:m:]);
+                }
+            }
+        }
+    
+        void SetUp() override {
+            // Run the Base 0->900 job
+            YAML::Node fileLog = TestUtil::getConfigNode_3Lane();
+            fileLog["jobinfo"]["jobname"] = std::format("{}-base", name());
+            fileLog["jobinfo"]["logtype"] = "test";
+            fileLog["jobinfo"]["checkpoints"] =  YAML::Load("[300, 600]");
+            std::string fname = std::format("database-checkpoint-{}-base.yaml", name());
+            TestUtil::configToFile(fileLog, fname);
+
+            // Clear out the database of the specific job names before and after the test. Do NOT clear the entire DB. 
+            DBReader reader(true);
+            auto _ = reader.deleteJob(std::format("{}-base", name()));
+            _ = reader.deleteJob(std::format("{}-checkpoint", name()));
+            // EXPECT_TRUE(deleteJob) << deleteJob.error();
+
+            auto result = Traffic::Simulate(fname);
+            ASSERT_TRUE(result) << result.error();
+        }
+    
+        void TearDown() override {
+            // Jobs
+            DBReader reader(true);
+            EXPECT_TRUE(reader.deleteJob(std::format("{}-base", name())));
+            EXPECT_TRUE(reader.deleteJob(std::format("{}-checkpoint", name())));
+
+            // Input Files
+            TestUtil::conditionalFileCleanup(std::format("database-checkpoint-{}.yaml", name()));
+            TestUtil::conditionalFileCleanup(std::format("database-checkpoint-{}-base.yaml", name()));
+        }
+    
+    };
+    
+TEST_F(DatabaseCheckpoint, Start300){
+    // The error is in the on the reading in of cars.
+    // There is a simulation error. If there is a simulation error, then the ASSERTs should always fail
+    // Maybe for these we need to check the DB status AND the assert to grab the error message? 
+
+    evaluateCheckpoint(300);
+}
+
+TEST_F(DatabaseCheckpoint, Start600){
+    evaluateCheckpoint(600);
+}
+
+TEST_F(DatabaseCheckpoint, InvalidStart){
+    YAML::Node checkpointConfig = getCheckpointConfig(450);
+    std::string fname = std::format("database-checkpoint-{}.yaml",name());
     TestUtil::configToFile(checkpointConfig, fname);
     std::expected<void, std::string> simResult = Traffic::Simulate(fname);
     ASSERT_FALSE(simResult);

@@ -110,13 +110,20 @@ public:
 
     /**
      * @brief Queries the database for the checkpoint at time t. 
-     * @todo THIS IS NOT COMPLETE!
+
      * @param jobname Job name to find the checkpoint of
      * @param t Timestamp of the checkpoint
      * @return std::expected<Checkpoint, std::string> Checkpoint object fully populated if exists, error message on failure
      */
     std::expected<Checkpoint, std::string> queryCheckpoint(std::string jobname, double t);
 
+    /**
+     * @brief Queries the database for all valid checkpoints for the specified job name
+     * 
+     * @param jobname Jobname to search for
+     * @return std::expected<std::vector<double>, std::string> Timestamps of valid checkpoints on success, error string on failure
+     */
+    std::expected<std::vector<double>, std::string> queryValidCheckpoints(std::string jobname);
     /**
      * @brief Gets the job id of a given job name. Can be used to check if a job already exists or not
      * 

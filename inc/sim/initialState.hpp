@@ -15,6 +15,7 @@
 #include <yaml-cpp/yaml.h>
 #include "highway.hpp"
 #include "carFactory.hpp"
+
 /**
  * @brief Abstract class that encapsulates all the data needed to construct the initial state of the
  * highway. 
@@ -82,7 +83,6 @@ namespace FileState {
     std::expected<std::unordered_map<size_t, Metadata>, std::string> getCarMetadata(std::filesystem::path csv, std::unordered_set<size_t>&& ids);
 
     // Utility to parse checkpoint.yml files
-    // What actually needs to come out of the checkpoints? Need CarFactory state, Map of Flow Generator states keyed on x, l
     CarFactoryState getCarFactoryState(std::string path);
 
     std::map<std::pair<size_t, double>, FlowGeneratorState> getFlowGeneratorStates(std::string path);
@@ -105,15 +105,9 @@ namespace FileState {
 class IndividualFileState : public InitialStateGenerator {
     std::filesystem::path folder_;
 
-    /**
-     * @brief Struct holding enough data to build a car from the correct factory
-     * 
-     */
 
-
-    /// @brief Map holding cars and data of cars found to be within
+    /// @brief Map holding car ids and data of cars found to be within the lane boundaries at the checkpoint timestamp
     std::unordered_map<size_t, FileState::SnapshotData> m_cars;
-
 
     public:
     IndividualFileState(std::filesystem::path directory);

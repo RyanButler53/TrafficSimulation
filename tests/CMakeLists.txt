@@ -78,7 +78,8 @@ TrafficTest(queuedJobTest queuedJob.cpp unit jobManager
                                              testutil
                                              simulation)
 
-TrafficTest(checkpointedFile checkpoints.cpp integration simulation
+TrafficTest(checkpoints checkpoints.cpp integration simulation
+                                                         database
                                                          testutil)
 
 if (CURL_FOUND)

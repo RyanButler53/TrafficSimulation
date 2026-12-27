@@ -273,16 +273,35 @@ std::expected<void, std::string> DatabaseState::populateHighway(std::shared_ptr<
         return std::unexpected(std::format("Error getting metadata: {}", metadata.error()));
     }
 
+    std::expected<std::vector<double>, std::string> timestamps = reader.queryValidCheckpoints(jobname_);
+    if (!timestamps){return std::unexpected(std::format("Error getting valid checkpoints: {}", timestamps.error()));}
+    if (!std::ranges::contains(*timestamps, t)) {
+        return std::unexpected(std::format("{:.3f} is an invalid checkpoint timestamp. Valid checkpoints are {}", t, *timestamps));
+    }
     std::unordered_map<size_t, FileState::Metadata> carMeta;
     std::unordered_map<size_t, FileState::SnapshotData> snapshotData;
     for (const Snapshot& snap : snapshots->snapshots_[0]){
         // grab the metadata from each 
         size_t id = static_cast<size_t>(snap.id_);
         const CarMetadata& cm = metadata->at(id);
-        carMeta.insert({id, {cm.model_.a_, cm.model_.b_, cm.model_.c_, cm.politeness_, cm.vDes_}});
-        snapshotData.insert({id, {snap.x_, snap.x_, snap.l_}});
+        carMeta.insert({id, FileState::Metadata{cm.model_.a_, cm.model_.b_, cm.model_.c_, cm.politeness_, cm.vDes_}});
+        snapshotData.insert({id, FileState::SnapshotData{snap.x_, snap.v_, snap.l_}});
     }
-    FileState::populateHighway(carMeta, snapshotData, factory, highway, t);
-    return {};
+    if (carMeta.size() != snapshots->snapshots_[0].size()){
+        return std::unexpected(std::format("Metadata map is not the same size as snapshots! {}, {}", carMeta.size(), snapshots->snapshots_[0].size()));
+    }
+
+    // How do we get the Car Factory state? And the Flow Generator state? 
+    // If the initial states of factory are incorrect? 
+    return reader.queryCheckpoint(jobname_, t).transform([factory, highway, &carMeta, &snapshotData, t](Checkpoint checkpoint){
+        factory->restoreState(checkpoint.factoryState_);
+        for (auto& [pos, generatorState] : checkpoint.flowStates_){
+            auto [lane, x] = pos;
+            highway->setFlowGeneratorRng(lane, x, generatorState);
+        }
+        FileState::populateHighway(carMeta, snapshotData, factory, highway, t);
+
+    });
+
 }
 

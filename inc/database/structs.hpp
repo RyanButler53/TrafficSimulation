@@ -68,7 +68,7 @@ struct Snapshot {
  */
 struct TimeSeries {
     std::vector<float> timestamps_; ///< All timestamps found (sorted)
-    std::vector<std::vector<Snapshot>> snapshots_; ///< All car snapshots found by timestamp. This vector is 
+    std::vector<std::vector<Snapshot>> snapshots_; ///< All car snapshots found by timestamp. 
 };
 
 /**

@@ -410,15 +410,18 @@ std::expected<void, std::string> DBLogger::logCheckpoints(DataPacket::ptr& check
             pqxx::work tx(connect);
             const CarFactoryState& factory = checkpoint.factoryState_;
 
-            std::string query = std::format("INSERT INTO CarFactories (jobID, time, rng, aDist, bDist, cDist, pDist, nextCarId)\nVALUES ({}, {}, {}, {} {}, {}, {}, {})",
+            std::string query = std::format("INSERT INTO CarFactories (jobID, time, rng, aDist, bDist, cDist, pDist, nextCarId)\nVALUES ({}, {}, {}, {}, {}, {}, {}, {})",
                                 jobid_, checkpoint.timestamp_, factory.rng_, factory.a_dist_, factory.b_dist_, factory.c_dist_, factory.p_dist_, factory.nextCarId_);
             tx.exec(query);
 
             // Is it ever possible to reflect on a struct, set its members to a database with a primary key annotation? 
             for (const auto& [id, fState] : checkpoint.flowStates_){
-                query = std::format("INSERT INTO flowGenerators (jobId, time, lane, x, genDist, v0Dist, vDesDist, genAttempts, rng, flowsLeft, timestepsLeft)\n VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
-                                    jobid_, checkpoint.timestamp_, id.first, id.second, fState.distState_, fState.v0State_, fState.vDesState_, fState.numGens_, fState.rngState_, fState.flows_, fState.timestamps_);
-                tx.exec(query);
+                tx.exec(
+                    "INSERT INTO flowGenerators (jobId, time, lane, x, genDist, v0Dist, vDesDist, genAttempts, rng, flowsLeft, timestepsLeft) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                    pqxx::params{jobid_, checkpoint.timestamp_, id.first, id.second,
+                                 fState.distState_, fState.v0State_, fState.vDesState_,
+                                 fState.numGens_, fState.rngState_, fState.flows_,
+                                 fState.timestamps_});
             }
 
             tx.commit();
