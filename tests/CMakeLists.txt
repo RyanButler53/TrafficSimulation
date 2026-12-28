@@ -16,41 +16,71 @@ find_package(libpqxx CONFIG REQUIRED)
 find_package(OpenSSL)
 find_package(CURL)
 
+# Test utility libraries
 add_library(testutil STATIC testUtil.cpp)
-target_link_libraries(testutil PUBLIC yaml-cpp::yaml-cpp PRIVATE pqxx_wrapper)
+target_link_libraries(testutil PUBLIC yaml-cpp::yaml-cpp PRIVATE database)
 
-add_executable(parsing parsing.cpp)
-target_link_libraries(parsing PUBLIC simulation 
-                                     yaml-cpp::yaml-cpp 
-                              PRIVATE GTest::gtest GTest::gtest_main)
+add_library(testCases STATIC AlgTest.cpp)
+target_link_libraries(testCases PRIVATE yaml-cpp::yaml-cpp GTest::gtest)
+
+# Test macros
+macro(TrafficTest testname srcs tag)
+    add_executable(${testname} ${srcs})
+    target_link_libraries(${testname} PRIVATE GTest::gtest GTest::gtest_main ${ARGN})
+    gtest_discover_tests(${testname} PROPERTIES LABELS ${tag})
+endmacro()
+
+macro(SingleFixtureTest testname srcs tag)
+    add_executable(${testname} ${srcs})
+    target_link_libraries(${testname} PRIVATE GTest::gtest GTest::gtest_main ${ARGN})
+    add_test(NAME ${testname} COMMAND ${testname})
+    set_tests_properties(${testname} PROPERTIES LABELS ${tag})
+endmacro()
+
+# Test Cases
+TrafficTest(parsing parsing.cpp unit simulation yaml-cpp::yaml-cpp testutil)
 
 
-add_executable(regression regression.cpp)
+TrafficTest(regression regression.cpp integration simulation
+                                                  jobManager
+                                                  testutil
+                                                  pqxx_wrapper
+                                                  $<IF:$<BOOL:${OpenSSL_FOUND}>,OpenSSL::Crypto,""> )
 target_compile_definitions(regression PUBLIC $<IF:$<BOOL:${OpenSSL_FOUND}>,"WITH_OPEN_SSL","">)
-target_link_libraries(regression PRIVATE simulation 
-                                        jobManager
-                                        testutil
-                                        $<IF:$<BOOL:OpenSSL_FOUND>,OpenSSL::Crypto,""> 
-                                        GTest::gtest 
-                                        GTest::gtest_main
-                                        pqxx_wrapper)
+target_compile_definitions(regression PUBLIC DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
-add_executable(dbManagerTest dbManager.cpp)
-target_link_libraries(dbManagerTest PRIVATE simulation 
-                                      testutil
-                                      jobManager 
-                                      dbmanager
-                                      GTest::gtest 
-                                      GTest::gtest_main 
-                                      pqxx_wrapper)
+TrafficTest(queueTest queueTest.cpp unit)
+TrafficTest(laneinfoTest laneInfoTest.cpp unit shared)
+TrafficTest(flowGeneratorTest flowGeneratorTest.cpp unit shared setup)
+TrafficTest(carFactoryTest carFactoryTest.cpp unit shared setup)
+TrafficTest(randomnessTest randomnessTest.cpp unit shared)
 
-add_executable(algorithmTest algorithmTest.cpp)
-target_link_libraries(algorithmTest PUBLIC simulation 
-                                            testutil
-                                            dbmanager
-                                            GTest::gtest
-                                            GTest::gtest_main
-                                            )
+
+SingleFixtureTest(dbReaderTest dbManager.cpp integration testutil
+                                                          jobManager 
+                                                          database)
+target_compile_definitions(dbReaderTest PUBLIC DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+
+
+SingleFixtureTest(algorithmTest algorithmTest.cpp integration simulation 
+                                                              testCases
+                                                              testutil
+                                                              database)
+
+TrafficTest(environmentTest environment.cpp unit simulation 
+                                                 yaml-cpp::yaml-cpp
+                                                 database
+                                                 testCases
+                                                 testutil)
+
+TrafficTest(queuedJobTest queuedJob.cpp unit jobManager
+                                             database
+                                             testutil
+                                             simulation)
+
+TrafficTest(checkpointTest checkpointTest.cpp integration simulation
+                                                         database
+                                                         testutil)
 
 if (CURL_FOUND)
     # Bring in Json Dependency
@@ -59,12 +89,24 @@ if (CURL_FOUND)
     FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz)
     FetchContent_MakeAvailable(json)
 
-    add_executable(apiTest apiTest.cpp)
-    target_link_libraries(apiTest PUBLIC api
-                                        nlohmann_json::nlohmann_json
-                                        testutil
-                                        GTest::gtest
-                                        GTest::gtest_main
-                                PRIVATE CURL::libcurl
-)
+    SingleFixtureTest(apiTest apiTest.cpp integration api 
+                                                      nlohmann_json::nlohmann_json
+                                                      testutil
+                                                      CURL::libcurl)
+    target_compile_definitions(apiTest PUBLIC DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+
 endif()
+
+add_executable(timing timing.cpp)
+target_link_libraries(timing PRIVATE simulation jobManager database pqxx_wrapper testutil)
+
+file(GLOB INPUT_FILES ${CMAKE_CURRENT_SOURCE_DIR}/../inputs/cases/*.yml)
+
+foreach(input_file ${INPUT_FILES})
+  cmake_path(GET input_file STEM test_name)
+  add_test(
+    NAME data_${test_name}
+    COMMAND traffic ${input_file}
+  )
+  set_tests_properties(data_${test_name} PROPERTIES LABELS data)
+endforeach()

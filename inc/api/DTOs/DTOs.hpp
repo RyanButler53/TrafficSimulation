@@ -1,6 +1,5 @@
 #pragma once
 #include "oatpp/core/data/mapping/type/Object.hpp"
-
 #include "oatpp/core/macro/codegen.hpp"
 #include "oatpp/codegen/dto/enum_define.hpp"
 
@@ -27,6 +26,20 @@ class FollowModelDTO : public oatpp::DTO {
 };
 #include OATPP_CODEGEN_END(DTO)
 
+// Single snapshot without a timestamp
+#include OATPP_CODEGEN_BEGIN(DTO)
+class SnapshotDTO : public oatpp::DTO {
+  DTO_INIT(SnapshotDTO, DTO);
+
+  DTO_FIELD(Int32, id);
+  DTO_FIELD(Float32, x);
+  DTO_FIELD(Float32, v);
+  DTO_FIELD(Int32, l);
+
+};
+#include OATPP_CODEGEN_END(DTO)
+
+
 // CAR METADATA
 
 // Car Metadata
@@ -39,6 +52,7 @@ class CarMetadataDTO : public oatpp::DTO {
     DTO_FIELD(Int64, carid);
     DTO_FIELD(Object<FollowModelDTO>, followModel);
     DTO_FIELD(Float32, politeness);
+    DTO_FIELD(Float32, desired_vel);
 
 };
 
@@ -120,6 +134,18 @@ class JobDataListDTO : public oatpp::DTO {
 };
 #include OATPP_CODEGEN_END(DTO)
 
+// Time series queries
+#include OATPP_CODEGEN_BEGIN(DTO)
+class TimeSeriesDTO : public oatpp::DTO {
+  DTO_INIT(TimeSeriesDTO, DTO);
+
+  DTO_FIELD(Vector<Float32>, timestamps);
+  DTO_FIELD(Vector<Vector<Object<SnapshotDTO>>>, snapshots);
+
+};
+#include OATPP_CODEGEN_END(DTO)
+
+
 // Error message
 #include OATPP_CODEGEN_BEGIN(DTO)
 class ErrorDTO : public oatpp::DTO {
@@ -138,3 +164,43 @@ class DeleteDTO : public oatpp::DTO {
 };
 #include OATPP_CODEGEN_END(DTO)
 
+
+// Environment related DTOs
+
+#include OATPP_CODEGEN_BEGIN(DTO)
+
+class RoadSegmentDTO : public oatpp::DTO {
+  DTO_INIT(RoadSegmentDTO, DTO);
+
+  DTO_FIELD(Float32, start);
+  DTO_FIELD(Float32, end);
+  DTO_FIELD(Float32, rate);
+  DTO_FIELD(Int32, position);
+
+};
+#include OATPP_CODEGEN_END(DTO)
+
+#include OATPP_CODEGEN_BEGIN(DTO)
+
+class EmptySegmentDTO : public oatpp::DTO {
+  DTO_INIT(EmptySegmentDTO, DTO);
+  DTO_FIELD(Float32, start);
+  DTO_FIELD(Float32, end);
+  DTO_FIELD(Int32, position);
+};
+#include OATPP_CODEGEN_END(DTO)
+
+#include OATPP_CODEGEN_BEGIN(DTO)
+
+class EnvironmentDTO : public oatpp::DTO {
+  DTO_INIT(EnvironmentDTO, DTO);
+
+  DTO_FIELD(Float32, x0);
+  DTO_FIELD(Float32, xf);
+  DTO_FIELD(Int32, nlanes);
+
+  DTO_FIELD(Vector<Object<RoadSegmentDTO>>, roadSegments);
+  DTO_FIELD(Vector<Object<EmptySegmentDTO>>, emptySegments);
+
+};
+#include OATPP_CODEGEN_END(DTO)

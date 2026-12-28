@@ -7,40 +7,39 @@
 #include <iostream>
 #include <functional>
 
-JobManager::JobManager():jobid_{0},workerThread_{[this](){threadRoutine();}}{}
+JobManager::JobManager(bool delayStart):jobid_{0}{
+    if (!delayStart){
+        workerThread_ = std::thread([this](){threadRoutine();});
+    }
+}
 
 JobManager::~JobManager(){
     isDone_.store(true);
-    cv_.notify_one(); // notify the worker thread to exit out
     if (workerThread_.joinable()){workerThread_.join();}
+}
+
+void JobManager::start(){
+    workerThread_ = std::thread([this](){threadRoutine();});
 }
 
 void JobManager::threadRoutine(){
     // Forever loop
     while (!isDone_.load()){
-        std::shared_ptr<Job> j;
-        {
-        std::scoped_lock lk(queueMutex_);
-        if (!workQueue_.empty()){
-            j = workQueue_.front();
-            workQueue_.pop();
-        } 
-        }
-        
+
+        // Wait for a job off the queue. 250 ms timeout
+        std::shared_ptr<Job> j = workQueue_.wait_and_pop(250);
+
         if (j){
             uint32_t id = j->id();
             statuses_[id] = JobStatus::RUNNING;
-            statuses_[id] = j->operator()();
-        } else {
-            std::unique_lock lk(queueMutex_);
-            cv_.wait(lk, [this](){return !workQueue_.empty() || isDone_.load();});
+            statuses_[id] = (*j)();
         }
     }
 
 }
 
 // Do this with monads better
-std::expected<uint32_t, std::string> JobManager::submit(std::string path){
+std::expected<std::pair<uint32_t, std::string>, std::string> JobManager::submit(std::string path){
     
     std::expected<SimulatorInputs, std::string> inputs = ParserFactory(path).makeParser()
                                                                             .and_then(std::mem_fn(&Parser::parse));
@@ -48,12 +47,14 @@ std::expected<uint32_t, std::string> JobManager::submit(std::string path){
         return std::unexpected("Input Checking Error: " + inputs.error());
     } 
     statuses_.push_back(JobStatus::QUEUED);
-    std::unique_lock lk(queueMutex_);
-    auto j = std::make_shared<Job>(inputs.value(), jobid_);
-    workQueue_.push(j);
-    lk.unlock();
-    cv_.notify_one();
-    return jobid_++;
+
+    // Save job name before it gets moved into work queue
+    std::string jobname = inputs->jobname_;
+    
+    // Return is always true since this work queue has no limit
+    workQueue_.try_push(Job(std::move(std::move(inputs.value())), jobid_));
+    ++jobid_;
+    return std::make_pair(jobid_ - 1, jobname);
 }
 
 JobStatus JobManager::status(uint32_t id){
@@ -66,7 +67,7 @@ JobStatus JobManager::status(uint32_t id){
 
 // Runs the job
 JobStatus Job::operator()(){
-    // Error message will go to the database if DB Logging is selected
-    return Simulator(inputs_).run().transform([](){return JobStatus::DONE;}).value_or(JobStatus::ERROR);
+    // Error message will go to the database/file depending on logging type
+    return Simulator(std::move(inputs_)).run().transform([](){return JobStatus::DONE;}).value_or(JobStatus::ERROR);
 }
 

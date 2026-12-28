@@ -18,11 +18,15 @@
 #include <condition_variable>
 #include <atomic>
 #include <expected>
-#include "structs.hpp"
+#include "database/structs.hpp"
 #include "sim/simulator.hpp"
+#include "dataStructures/threadsafeQueue.hpp"
 
 
-
+/**
+ * @brief Class to encapsulate a job
+ * 
+ */
 class Job {
 
     private:
@@ -30,9 +34,27 @@ class Job {
     uint32_t id_;
     
     public:
-    Job(const SimulatorInputs& inputs, uint32_t id):inputs_{inputs}, id_{id}{}
 
+    /**
+     * @brief Construct a new Job object
+     * 
+     * @param inputs Simulator inputs for the corresponding job
+     * @param id Job id. Assigned by the Job Manager
+     */
+    Job(SimulatorInputs inputs, uint32_t id):inputs_{std::move(inputs)}, id_{id}{}
+
+    /**
+     * @brief Call operator. Runs the job
+     * 
+     * @return JobStatus Enumerated job status for the end of the job
+     */
     JobStatus operator()();
+
+    /**
+     * @brief Reurns the job's corresponding job id. 
+     * 
+     * @return uint32_t Integer job id. 
+     */
     uint32_t id() const {return id_;}
 };
 
@@ -49,31 +71,36 @@ class JobManager
 private:
 
     std::vector<JobStatus> statuses_;
-    std::queue<std::shared_ptr<Job>> workQueue_;
-    uint32_t jobid_; // Job ID from the Job manager. NOT releated to the Databse Job ID. 
+    ThreadsafeQueue<Job> workQueue_;
+    uint32_t jobid_; // Job ID from the Job manager. NOT releated to the Database Job ID. 
     std::atomic_bool isDone_;
-    std::mutex queueMutex_;
     std::thread workerThread_;
-    std::condition_variable cv_;
 
 
     /**
-     * @brief Worker thread routine. 
+     * @brief Worker thread routine.
+     * @details Launches a background thread that continuously runs jobs from the queue. 
      * 
      */
     void threadRoutine();
 
 public:
-    JobManager();
+    JobManager(bool delayStart = false);
     ~JobManager();
+
+    /**
+     * @brief Starts submitting jobs to the queue. 
+     * @details Used for querying jobs that are still queued
+     */
+    void start();
 
     /**
      * @brief Submits a job to the queue. 
      * 
      * @param path Config file to use. 
-     * @return Job ID to query status
+     * @return Job ID and job name to query status
      */
-    std::expected<uint32_t, std::string> submit(std::string path);
+    std::expected<std::pair<uint32_t, std::string>, std::string> submit(std::string path);
 
     /**
      * @brief Check the status of a given job id. 

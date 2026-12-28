@@ -16,6 +16,7 @@
 #include <expected>
 #include "strategy.hpp"
 #include "logStructs.hpp"
+#include "shared/reflectionUtil.hpp"
 
 class Car {
     /// @brief Unique id for each card
@@ -55,9 +56,32 @@ class Car {
      */
     Car infinity() const;
     
+    /**
+     * @brief Creates a new car at X. This car can only be used for comparison. 
+     * 
+     * @param x x position of the car
+     */
+    Car(double x);
+
+    /**
+     * @brief Returns the desired velocity. Stored in the follow strategy
+     * 
+     * @return double velocity in m/s
+     */
+    double vDes() const {return followStrategy_.vDes;}
+
     public: 
 
-    // Constructors
+    /**
+     * @brief Construct a new Car object with initial position, velocity, timestamp and follow model
+     * 
+     * @param id Car ID. 
+     * @param x0 Initial position
+     * @param v0 initial velocity
+     * @param t0 Initial timestamp
+     * @param politeness Lane changing politeness
+     * @param follow Car following follow model
+     */
     Car(size_t id, double x0, double v0, double t0, double politeness,
         FollowModel follow);
 
@@ -65,7 +89,7 @@ class Car {
     size_t getId() const {return id_;}
     double getPosition() const {return pos_;}
     double getVelocity() const {return vel_;}
-    double getLength() const {return len_;}
+    double getRearPosition() const {return pos_ - len_;}
     double politeness() const {return politeness_;}
     double braking() const {return followStrategy_.maxbraking;}
 
@@ -73,7 +97,6 @@ class Car {
     /**
      * @brief Calculates the acceleration of the car at current state
      * 
-     * @overload Overload for the lead car with no. 
      * @param dt Timestep
      * @return double acceleration a
      */
@@ -82,13 +105,11 @@ class Car {
     /**
      * @brief Calculates the acceleration of the car with a leader car
      * 
-     * @overload OVerload for car with a leader
      * @param lead lead car
      * @param dt timestep
      * @return std::expected<double, std::string> acceleration on success, string on failure. 
      */
     std::expected<double, std::string> acceleration(const Car& lead, double dt) const;
-
 
     /**
      * @brief Update based on acceleration. Forwards to other update overload. 
@@ -98,14 +119,47 @@ class Car {
      */
     void update(double acceleration, double dt);
 
+    /**
+     * @brief Returns a car snapshot of the car at the durrent time 
+     * 
+     * @param lane Current lane the car is in
+     * @return CarSnapshot 
+     */
     CarSnapshot snapshot(double t, uint16_t lane) const;
 
+    /**
+     * @brief Returns the car metadata in the CarData struct. Only called once
+     * This dat includes follow model and lane change parameters. 
+     * @return CarData 
+     */
     CarData data() const;
 
+    /**
+     * @brief Creates a car that is only used for comparison with other cars
+     * 
+     * @param x X value to compare at. 
+     * @return Car at specified x value
+     */
+    static Car compare(double x);
+
+    /**
+     * @brief Creates a stopped car at a position x. This car can be be used for acceleration calculations
+     * 
+     * @param x X value to compare at. 
+     * @return Car at specified x value
+     */
+    static Car stoppedCar(double x);
+
+    /**
+     * @brief Comparison operator. Used to store in an std::map
+     * 
+     * @param other Car to compare against
+     */
     bool operator<(const Car& other) const{
         return pos_ < other.pos_;
     }
 
+    friend bool operator==(const Car& c1, const Car& c2) {
+        return equality::operatorEquals(c1, c2);
+    }
 };
-
-

@@ -7,6 +7,7 @@
 #include <iostream>
 #include <algorithm>
 #include <ranges>
+#include <charconv>
 #include "sim/simulator.hpp"
 #include "yaml-cpp/yaml.h"
 
@@ -14,24 +15,14 @@
 #include "sim/parserFactory.hpp"
 #include "sim/simulator.hpp"
 #include "api/jobManager.hpp"
-
-#include <iostream>
-#include <fstream>
-#include <filesystem>
-
 #include <pqxx/pqxx>
 #include "testUtil.hpp"
+#include <cstring>
 
 #ifdef WITH_OPEN_SSL
     #include <openssl/evp.h>
 #endif
 
-struct XVT{
-    double x;
-    double v;
-    double t;
-    
-};
 
 class RegressionTest : public ::testing::Test {
 
@@ -40,51 +31,42 @@ protected:
     void SetUp() override {
         // Set up file case
         YAML::Node fileLog = TestUtil::getConfigNode_3Lane();
-        fileLog["jobname"] = "test-file";
-        fileLog["logtype"] = "file";
-        fileLog["logdir"] = "./file-test/logs";
+        fileLog["jobinfo"]["jobname"] = "test-file";
+        fileLog["jobinfo"]["logtype"] = "file";
+        fileLog["jobinfo"]["logdir"] = "./file-test/logs";
 
         YAML::Node dbLog = TestUtil::getConfigNode_3Lane();
-        dbLog["logtype"] = "test";
-        dbLog["jobname"] = "DB Test";
+        dbLog["jobinfo"]["jobname"] = "DB Test";
+        dbLog["jobinfo"]["logtype"] = "test";
 
+        YAML::Node tsLog = TestUtil::getConfigNode_3Lane();
+        tsLog["jobinfo"]["jobname"] = "test-time-series";
+        tsLog["jobinfo"]["logtype"] = "time-series";
+        tsLog["jobinfo"]["logdir"] = "./file-test/time-series";
 
-        YAML::Emitter fileout;
-        std::ofstream fileCfg("fileConfig.yaml");
-        fileout << fileLog;
-        fileCfg << fileout.c_str();
+        YAML::Node thinLog = TestUtil::getConfigNode_3Lane();
+        thinLog["jobinfo"]["jobname"] = "test-thinning";
+        thinLog["jobinfo"]["logtype"] = "time-series";
+        thinLog["jobinfo"]["logdir"] = "./file-test/thinning";
+        thinLog["jobinfo"]["thinning"] = 10; // Only write out every 10 time steps
 
-        YAML::Emitter dbout;
-        std::ofstream dbCfg("dbConfig.yaml");
-        dbout << dbLog;
-        dbCfg << dbout.c_str();
+        TestUtil::configToFile(fileLog, "fileConfig.yaml");
+        TestUtil::configToFile(dbLog, "dbConfig.yaml");
+        TestUtil::configToFile(tsLog, "timeSeriesConfig.yaml");
+        TestUtil::configToFile(thinLog, "thinningConfig.yaml");
 
         // Clear out the Test DB:
         TestUtil::clearDB();
     }
 
-    // Note that these tests CANNOT be run in parallel 
-    // since they are interacting with the SAME files. 
+    /// @brief There are 5 files/folders that are not car data files: stats.txt, environment.yml, config.yml, car_stats.csv, checkpoints/
+    size_t NON_CAR_FILES = 5;
+
+    // Note that these tests CANNOT be run in parallel
+    // since they are interacting with the SAME files.
     void TearDown() override {
-        if (std::filesystem::exists("fileConfig.yaml")) std::filesystem::remove("fileConfig.yaml");
-        if (std::filesystem::exists("dbConfig.yaml")) std::filesystem::remove("dbConfig.yaml");
-
-        if (std::filesystem::exists("file-test/logs")) std::filesystem::remove_all("file-test/logs");
-    }
-
-    void getXVTFromFIle(std::vector<XVT>& xvts, std::filesystem::path file){
-        std::string line;
-        std::ifstream in(file);
-        std::getline(in, line); // eat the first header line
-        std::vector<XVT> snapshots;
-        while (std::getline(in, line)){
-            size_t firstComma = std::find(line.begin(), line.end(), ',') - line.begin();
-            size_t secondComma = std::find(line.begin() + firstComma + 1, line.end(), ',') - line.begin();
-            double x = std::stod(line.substr(0, firstComma-1));
-            double v = std::stod(line.substr(firstComma+1, secondComma - firstComma - 1));
-            double t = std::stod(line.substr(secondComma+1));
-            xvts.push_back({x,v,t});
-        }
+        TestUtil::conditionalFileCleanup({"fileConfig.yaml", "dbConfig.yaml", "timeSeriesConfig.yaml", "thinningConfig.yaml"});
+        TestUtil::conditionalFolderCleanup("file-test");
     }
 
     #ifdef WITH_OPEN_SSL
@@ -134,47 +116,110 @@ TEST_F(RegressionTest, FileDBEquivalence){
     ASSERT_TRUE(Traffic::Simulate("fileConfig.yaml").has_value());
     ASSERT_TRUE(Traffic::Simulate("dbConfig.yaml").has_value());
 
-    // Need to compare both of them, car by car at each timestamp. 
+    // Compare both file and DB, car by car at each timestamp. 
 
     size_t numCars  = std::distance(std::filesystem::directory_iterator("file-test/logs"), std::filesystem::directory_iterator{});
+    numCars -= NON_CAR_FILES; // Car Stats, Simulation stats, cfg and environment files aren't counted. 
     // Read in each file, query the DB for each specific car id. Then check if they are ASSERT_EQ
     pqxx::connection connect("host=localhost port=5432 dbname=trafficDBTest");
     for (size_t carid = 0; carid < numCars; ++carid){
         pqxx::work transaction(connect);
         // Job Id is always 1 because the DB is cleared
-        std::string queryStr = std::format("SELECT x, v, t FROM snapshotData WHERE (carid = {} AND jobid = 1)", carid);
-        std::vector<XVT> dbValues, fileValues;
-        for (auto [x,v,t] : transaction.stream<float, float, float>(queryStr)){
-            dbValues.push_back({x,v,t});
+        std::string queryStr = std::format("SELECT x, v, t, lane FROM snapshotData WHERE (carid = {} AND jobid = 1)", carid);
+        std::vector<TestUtil::XVTL> dbValues, fileValues;
+        for (auto [x,v,t, l] : transaction.stream<float, float, float, int>(queryStr)){
+            dbValues.push_back({x,v,t, l});
         }
-        std::filesystem::path carFile = std::format("file-test/logs/car{}.log", carid);
         
         // File logging:
-        std::filesystem::path p = std::format("file=test/logs/car{}.csv", carid);
-        getXVTFromFIle(fileValues, p);
-        auto compareFunc = [](const XVT& t1, const XVT& t2){return t1.t < t2.t;};
-        std::ranges::sort(dbValues, compareFunc);
-        std::ranges::sort(fileValues, compareFunc);
+        std::filesystem::path p = std::format("file-test/logs/car{}.csv", carid);
+        auto xvtsResult = getXVTFromFile(fileValues, p);
+        ASSERT_TRUE(!xvtsResult) << *xvtsResult;
+        std::ranges::sort(dbValues, TestUtil::sortByTime);
+        std::ranges::sort(fileValues, TestUtil::sortByTime);
 
+        // Files are truncated to 4 places. 
         for (auto [db, file] : std::views::zip(dbValues, fileValues)){
             ASSERT_NEAR(db.x, file.x, 0.01);
             ASSERT_NEAR(db.x, file.x, 0.01);
-            ASSERT_NEAR(db.t, file.t, 0.01);
+            EXPECT_FLOAT_EQ(db.t, file.t);
+            ASSERT_EQ(db.l, file.l);
         }
     }
 }
+
+TEST_F(RegressionTest, FileTimeSeriesEquivalence){
+    ASSERT_TRUE(Traffic::Simulate("fileConfig.yaml").has_value());
+    ASSERT_TRUE(Traffic::Simulate("timeSeriesConfig.yaml").has_value());
+
+    // GetXVT from file gets all timestamps of data from all cars. 
+    std::map<size_t, std::vector<TestUtil::XVTL>> timeSeries;
+    auto xvts = TestUtil::fromTimeSeries("file-test/time-series", timeSeries);
+    ASSERT_TRUE(!xvts.has_value()) << *xvts;
+
+    size_t numCars  = std::distance(std::filesystem::directory_iterator("file-test/logs"), std::filesystem::directory_iterator{});
+    numCars -= NON_CAR_FILES; // Car Stats and Simulation stats files aren't counted. 
+    ASSERT_EQ(timeSeries.size(), numCars);
+
+    for (size_t carid = 0; carid < numCars; ++carid){
+        std::filesystem::path p = std::format("file-test/logs/car{}.csv", carid);
+        std::vector<TestUtil::XVTL> fileValues;
+        xvts = TestUtil::getXVTFromFile(fileValues, p);
+        ASSERT_TRUE(!xvts) << *xvts;
+        std::vector<TestUtil::XVTL>& timeSeriesValues = timeSeries[carid];
+
+        std::ranges::sort(timeSeriesValues, TestUtil::sortByTime);
+        std::ranges::sort(fileValues, TestUtil::sortByTime);
+
+        for (auto [ts, file] : std::views::zip(timeSeriesValues, fileValues)){
+            EXPECT_FLOAT_EQ(ts.x, file.x);
+            EXPECT_FLOAT_EQ(ts.x, file.x);
+            EXPECT_FLOAT_EQ(ts.t, file.t);
+            ASSERT_EQ(ts.l, file.l);
+        }
+    }
+}
+
 #ifdef WITH_OPEN_SSL
+
+TEST_F(RegressionTest, ConfigFileEquivalence){
+    ASSERT_TRUE(Traffic::Simulate("timeSeriesConfig.yaml").has_value());
+
+    std::string testCfg = "file-test/time-series/timeSeriesConfig.yaml";
+    ASSERT_TRUE(std::filesystem::exists(testCfg));
+    std::string config = hashFile(testCfg);
+
+    std::string original=hashFile("timeSeriesConfig.yaml");
+    EXPECT_EQ(config, original) << "Hashes do not match!";
+}
+
+TEST_F(RegressionTest, ThinnedEquivalence){
+    ASSERT_TRUE(Traffic::Simulate("thinningConfig.yaml").has_value());
+    ASSERT_TRUE(Traffic::Simulate("timeSeriesConfig.yaml").has_value());
+
+    std::filesystem::path timeSeries = "file-test/time-series";
+    for (std::filesystem::directory_entry file : std::filesystem::directory_iterator("file-test/thinning")){
+        // Skip hashing the stats.txt file with the runtime, which is always different. 
+        if (file.path().extension() == ".csv"){
+            std::string fname = file.path().filename().string();
+            std::string thinnedHash = hashFile(file.path());
+            std::string normalHash = hashFile(timeSeries / file.path().filename());
+            EXPECT_EQ(thinnedHash, normalHash);
+        }
+    }
+}
+
 TEST_F(RegressionTest, FileHashEquivalence){
     JobManager j;
-    std::expected<uint32_t, std::string> id = j.submit("fileConfig.yaml");
+    std::expected<std::pair<uint32_t, std::string>, std::string> id = j.submit("fileConfig.yaml");
     ASSERT_TRUE(id.has_value()) << id.error();
     // Need to wait for the job to be done
-    while (j.status(*id) != JobStatus::DONE){
+    while (j.status(id->first) != JobStatus::DONE){
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
     // Get the hashes for each file and concatenate them
-    size_t numCars  = std::distance(std::filesystem::directory_iterator("file-test/logs"), std::filesystem::directory_iterator{});
+    size_t numCars  = std::distance(std::filesystem::directory_iterator("file-test/logs"), std::filesystem::directory_iterator{}) - NON_CAR_FILES;
     std::string hashes;
     for (size_t carid = 0; carid < numCars; ++carid){
         std::filesystem::path p = std::format("file-test/logs/car{}.csv", carid);
@@ -182,7 +227,12 @@ TEST_F(RegressionTest, FileHashEquivalence){
         hashes += hash;
     }
     std::string hash = hashBytes(hashes.data(),hashes.size());
-    const std::string expectedHash("4174313eb6b4a8b59d1163c9b2e32e6cf2e525bb97a45ac8074d7a63977641cd");
+   
+    // The expected hash of the simulation is in "hash.txt"
+    std::fstream in(std::string(DATA_DIR) + "/hash.txt");
+    std::string expectedHash;
+    std::getline(in, expectedHash);
+
     ASSERT_EQ(hash, expectedHash);
 }
 #endif

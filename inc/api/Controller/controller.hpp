@@ -1,18 +1,21 @@
 #pragma once
 
 #include "api/DTOs/DTOs.hpp"
-#include "api/structs.hpp"
-#include "api/DBManager.hpp"
+#include "database/structs.hpp"
+#include "database/DBReader.hpp"
 #include "api/jobManager.hpp"
+#include "shared/environment.hpp"
 #include <iostream>
 #include <filesystem>
 #include <chrono>
 #include <fstream>
+#include <regex>
 #include <optional>
 #include <ranges>
 #include <format>
 #include <functional>
 #include <unordered_map>
+#include <charconv>
 
 #include "oatpp/web/server/api/ApiController.hpp"
 #include "oatpp/core/macro/codegen.hpp"
@@ -26,7 +29,7 @@ using namespace oatpp;
 
 class Controller : public oatpp::web::server::api::ApiController {
     
-    DBManager dataManager_;
+    DBReader dataManager_;
     JobManager jobManager_;
     
     static inline std::unordered_map<std::string, JOB_STATUS> map_ = {
@@ -48,9 +51,9 @@ class Controller : public oatpp::web::server::api::ApiController {
         return error;
     }
 
-
-    template <typename ReturnDTO>
-    auto getReturnDto(std::expected<ReturnDTO, ErrorResponse> apiResponse){
+    template <typename Data, typename F>
+    auto getReturnDto(std::expected<Data, std::string> data, F func){
+        auto apiResponse = data.transform(func).transform_error(Controller::translateError);
         if (apiResponse.has_value()){
             return createDtoResponse(Status::CODE_200, apiResponse.value());
         } else {
@@ -76,19 +79,33 @@ class Controller : public oatpp::web::server::api::ApiController {
         return decoded;
     }
 
+    /**
+     * @brief Converts T into R with a simple conversion. Assumes T has a built in conversion to R
+     * 
+     * @tparam T Type to convert
+     * @tparam R Return type
+     * @param value Value to convertc
+     * @return R converted value to return type
+     */
+    template <typename T, typename R>
+    static R simpleConvert(T value){
+        return R(value);
+    }
+
     static CarSnapshotDTO::Wrapper convertRaw(const RawData& raw){
         auto response = CarSnapshotDTO::createShared();
-        auto convert = [](float xvt){return Float32(xvt);};
         response->x = {};
         response->x->resize(raw.x_.size());
-        std::ranges::transform(raw.x_, response->x->begin(), convert);
+        std::ranges::transform(raw.x_, response->x->begin(), simpleConvert<float, Float32>);
         response->v = {};
         response->v->resize(raw.v_.size());
-        std::ranges::transform(raw.v_, response->v->begin(),convert);
+        std::ranges::transform(raw.v_, response->v->begin(),simpleConvert<float, Float32>);
         response->t = {};
         response->t->resize(raw.t_.size());
-        std::ranges::transform(raw.t_, response->t->begin(), convert);
-
+        std::ranges::transform(raw.t_, response->t->begin(), simpleConvert<float, Float32>);
+        response->l = {};
+        response->l->resize(raw.l_.size());
+        std::ranges::transform(raw.l_, response->l->begin(), simpleConvert<int, Int32>);
         return response;
     }
 
@@ -102,6 +119,7 @@ class Controller : public oatpp::web::server::api::ApiController {
         followModel->c = cm.model_.c_;
         response->followModel = followModel;
         response->carid = cm.id_; // id
+        response->desired_vel = cm.vDes_;
         return response;
     }
 
@@ -116,6 +134,66 @@ class Controller : public oatpp::web::server::api::ApiController {
         return job;
     }
 
+    static SnapshotDTO::Wrapper convertSnapshot(const Snapshot& s){
+        SnapshotDTO::Wrapper snapshotDto = SnapshotDTO::createShared();
+        snapshotDto->id = s.id_;
+        snapshotDto->x = s.x_;
+        snapshotDto->v = s.v_;
+        snapshotDto->l = s.l_;
+        return snapshotDto;
+    }
+
+    static TimeSeriesDTO::Wrapper convertTimeSeries(const TimeSeries& t){
+        auto response = TimeSeriesDTO::createShared();
+        response->snapshots = {};
+        response->timestamps = {};
+        response->timestamps->resize(t.timestamps_.size());
+
+        std::ranges::transform(t.timestamps_, response->timestamps->begin(), simpleConvert<float, Float32>);
+        for (std::vector<Snapshot> timestamps : t.snapshots_){
+            oatpp::Vector<oatpp::Object<SnapshotDTO>> snapshotVec;
+            snapshotVec = {};
+            snapshotVec->resize(timestamps.size());
+            std::ranges::transform(timestamps, snapshotVec->begin(), convertSnapshot);
+            response->snapshots->push_back(snapshotVec);
+        }
+        return response;
+    }
+
+    static EmptySegmentDTO::Wrapper convertEmptySegment(const Environment::EmptySegment& seg){
+        auto segmentDto = EmptySegmentDTO::createShared();
+        segmentDto->start = seg.start;
+        segmentDto->end = seg.end;
+        segmentDto->position = seg.position;
+        return segmentDto;
+    }
+
+    static RoadSegmentDTO::Wrapper convertRoadSegment(const Environment::LaneSegment& seg){
+        auto segmentDto = RoadSegmentDTO::createShared();
+        segmentDto->start = seg.start;
+        segmentDto->end = seg.end;
+        segmentDto->rate = seg.rate;
+        segmentDto->position = seg.position;
+        return segmentDto;
+    }
+
+    static EnvironmentDTO::Wrapper convertEnvironment(const Environment& env){
+        auto response = EnvironmentDTO::createShared();
+
+        response->x0 = env.x0;
+        response->xf = env.xf;
+        response->nlanes = int(env.nlanes);
+
+        response->roadSegments = {};
+        response->emptySegments = {};
+        response->roadSegments->resize(env.segments_.size());
+        response->emptySegments->resize(env.emptySegments_.size());
+
+        std::ranges::transform(env.segments_, response->roadSegments->begin(),Controller::convertRoadSegment);
+        std::ranges::transform(env.emptySegments_, response->emptySegments->begin(),Controller::convertEmptySegment);
+
+        return response;
+    }
 
     public:
 
@@ -126,7 +204,7 @@ class Controller : public oatpp::web::server::api::ApiController {
         }
 
     void setDBManager(bool testDB){
-        dataManager_ = DBManager(testDB);
+        dataManager_ = DBReader(testDB);
     }
     
     // Get simple information about a job
@@ -135,7 +213,7 @@ class Controller : public oatpp::web::server::api::ApiController {
 
         // Query Database for job
         auto data = dataManager_.queryJobs(jobname);
-        return getReturnDto(data.transform(Controller::convertJob).transform_error(Controller::translateError));
+        return getReturnDto(data, Controller::convertJob);
     }
 
     // Querying for whatever jobs are available
@@ -150,7 +228,7 @@ class Controller : public oatpp::web::server::api::ApiController {
             std::ranges::transform(jobs, response->jobs->begin(), Controller::convertJob);
             return response;
         };
-        return getReturnDto(jobs.transform(translateJobList).transform_error(Controller::translateError));
+        return getReturnDto(jobs, translateJobList);
     }
    
     //  Getting all information about a car
@@ -160,7 +238,7 @@ class Controller : public oatpp::web::server::api::ApiController {
         OATPP_LOGI("Controller", "Getting job information for car %d in %s", int(id), std::string(job).c_str());
 
         std::expected<CarMetadata, std::string> cm = dataManager_.queryCars(job, id);
-        return getReturnDto(cm.transform(Controller::convertCar).transform_error(Controller::translateError));
+        return getReturnDto(cm, Controller::convertCar);
 
     }
 
@@ -178,7 +256,7 @@ class Controller : public oatpp::web::server::api::ApiController {
             std::ranges::transform(carlist, response->cars->begin(), Controller::convertCar);
             return response;
         };
-        return getReturnDto(cars.transform(translate).transform_error(Controller::translateError));
+        return getReturnDto(cars, translate);
     }
 
     // Getting raw data about one car
@@ -187,10 +265,10 @@ class Controller : public oatpp::web::server::api::ApiController {
         OATPP_LOGI("Controller", "Getting raw data for car %d in %s", int(car), job->c_str());
 
         auto raw = dataManager_.queryData(job, car);
-        return getReturnDto(raw.transform(Controller::convertRaw).transform_error(Controller::translateError));
+        return getReturnDto(raw, Controller::convertRaw);
     }
 
-        // Getting raw data about ALL cars (this is a big call)
+    // Getting raw data about ALL cars (this is a big call)
     ENDPOINT("GET", "/data/{job-name}/raw/", getAllRawData, 
         PATH(String, job, "job-name")){
             OATPP_LOGI("Controller", "Getting raw data for all cars in job %s", job->c_str());
@@ -203,12 +281,43 @@ class Controller : public oatpp::web::server::api::ApiController {
             std::ranges::transform(raw, response->data->begin(), Controller::convertRaw);
             return response;
         };
-
-        return getReturnDto(raw.transform(translate).transform_error(Controller::translateError));
+        return getReturnDto(raw, translate);
     }
+
+    ENDPOINT("GET", "/data/{job-name}/spatial", spatialQuery,
+        PATH(String, job, "job-name"),
+        QUERIES(QueryParams, queryParams))
+    {
+        OATPP_LOGI("Controller:", "Running a spatial query!");
+        std::unordered_map<std::string, std::optional<double>> paramMap{
+            {"x0", std::nullopt},
+            {"x1", std::nullopt},
+            {"t0", std::nullopt},
+            {"t1", std::nullopt},
+        };
+        for(auto& param : queryParams.getAll()){
+            std::string paramName{(char*)(param.first.getData())};
+            std::string_view paramVal{(char*)(param.second.getData())};
+            double v = 0;
+            std::from_chars(paramVal.begin(), paramVal.begin() + paramVal.size(), v);
+            if (paramMap.contains(paramName)){
+                paramMap[paramName] = std::make_optional(v);
+            }
+
+        }
+        auto raw = dataManager_.queryData(job, paramMap["x0"], paramMap["x1"], paramMap["t0"], paramMap["t1"]);
+        return getReturnDto(raw, Controller::convertTimeSeries);
+    }
+
+    ENDPOINT("GET", "jobs/{job-name}/environment", environmentQuery,
+        PATH(String, job, "job-name")){
+    OATPP_LOGI("Controller:", "Running a spatial query!");
+        auto raw = dataManager_.queryEnvironment(job);
+        return getReturnDto(raw, Controller::convertEnvironment);
+    }
+
     // Submitting a job. Must check if jobname is unique. 
-    ENDPOINT("POST", "/submit/{job-name}", submitJob, 
-        PATH(String, jobname, "job-name"),
+    ENDPOINT("POST", "/submit", submitJob,
         QUERY(String, cfg, "config") ){ // path must be an ABSOLUTE PATH 
 
     std::string path = std::string(Controller::decodeURL(cfg));
@@ -218,32 +327,23 @@ class Controller : public oatpp::web::server::api::ApiController {
         return createDtoResponse(Status::CODE_400, error);
     }
 
-    std::string msg = std::format("Submitting Job {}", std::string(jobname));
-    OATPP_LOGI("Controller", "%s", msg.c_str());
-    std::expected<std::vector<int>, std::string> exists = dataManager_.getJobId(jobname);
-
-    // Exists has value -> jobid has been found and jobname is taken. 
-    if (exists.has_value()){
+    std::expected<std::pair<uint32_t, std::string>, std::string> submit = jobManager_.submit(path);
+    if (!submit){
         auto error = ErrorDTO::createShared();
-        error->errmsg = "Job with this name already exists";
-        return createDtoResponse(Status::CODE_409, error);
-        // Job is not found . Submit one. 
-    } else if (exists.error() == std::format("No jobs with job name \"{}\" not found", std::string(jobname))) {
-        std::expected<uint32_t, std::string> submit = jobManager_.submit(path);
-        if (!submit){
-            auto error = ErrorDTO::createShared();
-            error->errmsg = submit.error();
+        error->errmsg = submit.error();
+        std::regex existsRegex("Job with provided jobname .* already exists!");
+        if (std::regex_search(submit.error(), existsRegex)){
+            return createDtoResponse(Status::CODE_409, error);
+        } else {
             return createDtoResponse(Status::CODE_400, error);
         }
+    } else {
         auto response = JobSubmitDTO::createShared();
+        auto [jobid, jobname] = submit.value();
         response->jobname = jobname;
         response->configpath = path;
-        response->jobID = submit.value();
+        response->jobID = jobid;
         return createDtoResponse(Status::CODE_200, response);
-    } else {
-        auto error = ErrorDTO::createShared();
-        error->errmsg = exists.error();
-        return createDtoResponse(Status::CODE_404, error); 
     }
     }
 

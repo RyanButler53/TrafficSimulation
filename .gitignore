@@ -1,6 +1,7 @@
 build/
 .vscode/
 *.csv
+.DS_store
 
 # Cmake user presets
 CMakeUserPresets.json
@@ -9,3 +10,12 @@ CMakeUserPresets.json
 trafficDB/
 trafficDBTest/
 logfile.log
+
+# python
+__pycache__
+
+# movies
+*.mp4
+
+# profiling results
+profiling/

@@ -11,44 +11,89 @@
  */
 #include <iostream>
 #include <vector>
+#include <expected>
+#include <functional>
+#include <thread>
+#include <future>
 #include "sim/simulator.hpp"
 #include "sim/parser.hpp"
 #include "sim/parserFactory.hpp"
-#include "database/databaseInit.hpp"
-#include <expected>
-#include <functional>
+#include "sim/packetStream.hpp"
 
-Simulator::Simulator(SimulatorInputs input): logger_{input.logger_},
-    highway_{input.highway_}, totalTime_{input.totalTime_}, dt_{input.dt_}{}
+
+Simulator::Simulator(SimulatorInputs input): logger_{std::move(input.logger_)},
+    highway_{input.highway_}, totalTime_{input.totalTime_}, initialTimestamp_{input.initialTime_},
+    dt_{input.dt_}, thinning_{input.thinning_}, checkpointTimes_{input.checkpoints_}{
+
+        // Resize vectors to have a maximum memory to stay under the limit 
+        size_t snapshotMem = maxMemory_ * 0.9;
+        size_t carMem = maxMemory_ * 0.1;
+        snapshots_.reserve(snapshotMem);
+        cars_.reserve(carMem);
+        maxSnapshots_ = snapshotMem / sizeof(CarSnapshot);
+    }
 
 std::function<std::string(std::string)> Simulator::errorFunc(std::string prefix){
-    return [prefix](const std::string& e){return std::format("Error {}: {},", prefix, e);};
+    return [prefix](const std::string& e){return std::format("Error {}:\n {}", prefix, e);};
 }
 
 std::expected<void, std::string> Simulator::mainLoop(){
+
+    // Logger
+    PacketStream comms(10, std::move(logger_)); // ctor launches the second thread
     auto start = std::chrono::steady_clock::now();
-    double t = 0;
+    double t = initialTimestamp_;
+    long timesteps = 0;
     std::expected <void, std::string> simStatus;
+    std::unordered_set<long> checkpointTimesteps = checkpointTimes_ | std::views::transform([this](double t) -> long {return std::lround(t/dt_);})
+                                                                    | std::ranges::to<std::unordered_set>();
+
     while (t < totalTime_){
-        simStatus = highway_->update(dt_).transform([this](const auto& cdata){
-            for (const auto& car : cdata){ logger_->addCar(car); }
-        });
+        simStatus = highway_->update(dt_);
         t += dt_;
-        logger_->fromHighway(highway_->log(t));
+        ++timesteps;
+        bool isCheckpoint = checkpointTimesteps.contains(timesteps);
+        if (timesteps % thinning_ == 0 or isCheckpoint){
+            highway_->log(t, snapshots_);
+            highway_->getUnloggedCars(cars_);
+        }
+        if (isCheckpoint){
+            highway_->checkpoint(t, checkpoints_);
+        }
         if (!simStatus.has_value()){
             break;
         }
-    }
 
-    simStatus = simStatus.transform_error(Simulator::errorFunc("simulating error"));
-    auto logStatus = logger_->writeData().transform_error(Simulator::errorFunc("writing data"));
+        // At 90% memory capacity, send to the logging thread
+        if (snapshots_.size() > 0.9 * maxSnapshots_){
+            comms.send(std::exchange(cars_, {}));
+            comms.send(std::exchange(snapshots_, {}));
+            comms.send(std::exchange(checkpoints_, {}));
+        }
+    }
+    // Always make a checkpoint and grab car metadata on the LAST step of the simulation for error purposes. 
+    highway_->checkpoint(t, checkpoints_);
+    highway_->getUnloggedCars(cars_);
+
+    comms.send(std::exchange(cars_, {}));
+    comms.send(std::exchange(snapshots_, {}));
+    comms.send(std::exchange(checkpoints_, {}));
+
+    // One time end-of-simulation sends. 
+    simStatus = simStatus.transform_error(Simulator::errorFunc(std::format("simulating error at t = {:4f}", t)));
     auto end = std::chrono::steady_clock::now();
     long ms = std::chrono::duration_cast<std::chrono::microseconds>((end - start)).count();
+
+    // Finish waiting for logging to finish and retake ownership of the logger
+    auto logStatus = comms.completeStream().transform_error(Simulator::errorFunc("logging data"));
+    logger_ = std::move(comms.logger());
 
     SimulationStats stats{double(ms / 1000000.0)};
     auto statsStatus = logger_->writeStats(stats).transform_error(Simulator::errorFunc("writing stats"));
 
-    std::string errmsg  = simStatus.error_or("") + logStatus.error_or("") + statsStatus.error_or("");
+    auto envStatus = logger_->logEnvironment(highway_->environment()).transform_error(Simulator::errorFunc("writing environment"));
+
+    std::string errmsg  = simStatus.error_or("") + statsStatus.error_or("") + envStatus.error_or("") + logStatus.error_or("");
     return (errmsg.empty()) ? std::expected<void, std::string>{} : std::unexpected(errmsg);
 }
 
@@ -65,6 +110,5 @@ std::expected<void, std::string> Traffic::Simulate(std::string configfile){
     ParserFactory parserFac(configfile);
     return parserFac.makeParser()
                     .and_then(std::mem_fn(&Parser::parse)) // this hits a DB. 
-                    .and_then([](SimulatorInputs inputs){return Simulator(inputs).run();});
-
+                    .and_then([](SimulatorInputs inputs){return Simulator(std::move(inputs)).run();});
 }
