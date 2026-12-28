@@ -42,6 +42,13 @@ Runs each test case and outputs to the test database. For each job, checks 4 thi
 - ZeroFlow: 2 lane case where one lane has zero flow and ensures lane changes can happen
 - LaneClosure: Has lane 0 closed from x = 2000 to x = 5000. Tests that no car is in lane 0 in that range. 
 
+#### Checkpoint Test:
+- Runs typical 3 lane case for 900 seconds with checkpoints at t = 300 and t = 600
+- Starts from t = 300 and runs to t = 900 and compares the positions of all cars at t = 900
+- Does the same process at t = 600
+- Tries to run a simulation starting at t = 450 and expects to throw an error
+- Tests for all logging forms (File, Time-series, Database)
+
 ## Running the tests:
 
 To run all: `ctest . `
