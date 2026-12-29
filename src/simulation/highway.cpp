@@ -10,9 +10,8 @@
 #include "sim/highway.hpp"
 
 
-CpuHighway::CpuHighway(size_t numLanes, std::vector<std::pair<size_t, FlowGenerator>>flows,
-                       std::unique_ptr<LaneInfo> lanes):
-    lanes_{std::vector<std::set<Car>>(numLanes)},laneInfo_{std::move(lanes)}, nLanes_{numLanes}{
+CpuHighway::CpuHighway(size_t numLanes, std::vector<std::pair<size_t, FlowGenerator>>flows, std::unique_ptr<LaneInfo> lanes):
+    lanes_{std::vector<std::set<Car>>(numLanes)},laneInfo_{std::move(lanes)}, nLanes_{numLanes}, bias_{laneInfo_->baseBias()}{
         for (auto& [lane, fgen] : flows){
             flowGenerators_.insert({{lane, fgen.position()}, fgen});
         }
@@ -20,7 +19,6 @@ CpuHighway::CpuHighway(size_t numLanes, std::vector<std::pair<size_t, FlowGenera
 
 
 std::optional<std::string> CpuHighway::getAccelerationCache(std::vector<std::unordered_map<double, double>>& accelerationCache, double dt){
-
     for (std::set<Car>& cars : lanes_){
         accelerationCache.push_back({});
         std::unordered_map<double, double>& cache = accelerationCache.back();
@@ -95,6 +93,42 @@ void CpuHighway::moveVehicles(std::vector<std::unordered_map<double, double>>& a
     }
 }
 
+std::vector<CpuHighway::LaneChangeData> CpuHighway::filterLaneChanges(std::vector<CpuHighway::LaneChangeData> laneChanges, double dt){
+    // std::get<0>(laneChanges[0])->getRearPosition();
+    std::vector<CpuHighway::LaneChangeData> newChanges;
+    std::map<std::tuple<double, double, int>, double> priorityMap;
+    std::set<std::tuple<double, double, int>> invalidLaneChanges;
+    std::vector<std::set<Car>> lanes{nLanes_};
+    for (auto [iter, _, newLane, priority] : laneChanges){
+        lanes[newLane].insert(*iter);
+        priorityMap.insert({std::make_tuple(iter->getRearPosition(), iter->getPosition(), newLane), priority});
+    }
+    for (const auto& [ilane, lane] : std::views::enumerate(lanes)){
+        for (auto [follow, lead] : lane | std::views::pairwise){
+            if (!follow.acceleration(lead, dt).has_value()){
+                std::println("Crash would have occured!");
+                // this is a bad add lane change. We need to determine which "car" has higher priority and mark the other one as a bad lane change to get filtered out. 
+                // make a set of all the bad adds and run a views::filter on lane changes in this map
+                double followPriority = priorityMap.find({follow.getRearPosition(), follow.getPosition(), int(ilane)})->second;
+                double leadPriority = priorityMap.find({lead.getRearPosition(), lead.getPosition(), int(ilane)})->second;
+                
+                // If follower is higher priority, add lead priority to invalid adds list to skip
+                if (followPriority > leadPriority){
+                    invalidLaneChanges.insert({lead.getRearPosition(), lead.getPosition(), int(ilane)});
+                } else { // follower is lower priority, lead car gets to make the lane change
+                    invalidLaneChanges.insert({follow.getRearPosition(), follow.getPosition(), int(ilane)});
+                }
+            }
+        }
+    }
+
+    auto filterFunc = [&invalidLaneChanges](const CpuHighway::LaneChangeData& lc){
+        auto& [iter, _, lane, _] = lc;
+        return !invalidLaneChanges.contains({iter->getRearPosition(), iter->getPosition(), lane});
+    };
+    return laneChanges | std::views::filter(filterFunc) | std::ranges::to<std::vector>();
+}
+
 std::expected<void, std::string> CpuHighway::update(double dt){
         
     // Phase 1: Iterate over all cars in all lanes to fill acceleration cache
@@ -105,7 +139,7 @@ std::expected<void, std::string> CpuHighway::update(double dt){
     }
 
     // Phase 2: Run Lane Change algorithm to find all possible lane changes. 
-    std::vector<std::tuple<std::set<Car>::const_iterator, int, int>> laneChanges;
+    std::vector<LaneChangeData> laneChanges;
     for (int ilane : std::views::iota(0, static_cast<int>(nLanes_))){
         std::set<Car>& cars = lanes_[ilane];
 
@@ -122,10 +156,11 @@ std::expected<void, std::string> CpuHighway::update(double dt){
 
         while (alpha != cars.end()){
         
-            // Utility value for left or right lane change
+            // Utility value for left or right lane change along with corresponding biases
             double left = -1000.0;
             double right = -1000.0;
-
+            double rbias = -1000.0;
+            double lbias = -1000.0;
 
             // Find the "lead car" for the timestep. L
             std::unique_ptr<Car> leadCar;
@@ -198,16 +233,18 @@ std::expected<void, std::string> CpuHighway::update(double dt){
 
             // If in leftmost lane, don't do left lane change computation 
             if (laneInfo_->laneValid(alpha->getPosition(), ilane - 1)){
-                right = calculateUtility(ilane, ilane - 1, laneInfo_->calculateBias(alpha->getPosition(), ilane, Direction::RIGHT));
+                rbias = laneInfo_->calculateBias(alpha->getPosition(), ilane, Direction::RIGHT);
+                right = calculateUtility(ilane, ilane - 1, rbias);
             } 
             if (laneInfo_->laneValid(alpha->getPosition(), ilane + 1)) { // rightmost lane, only change left
-                left = calculateUtility(ilane, ilane + 1, laneInfo_->calculateBias(alpha->getPosition(), ilane, Direction::LEFT) );
+                lbias = laneInfo_->calculateBias(alpha->getPosition(), ilane, Direction::LEFT);
+                left = calculateUtility(ilane, ilane + 1, lbias);
             }
             // Map the utility to old lane, new lane
             if (right > left and right > changeThreshold_){
-                laneChanges.push_back({alpha ,ilane, ilane-1});
+                laneChanges.push_back({alpha ,ilane, ilane-1, rbias - bias_});
             } else if (left > right and left > changeThreshold_){
-                laneChanges.push_back({alpha, ilane, ilane+1});
+                laneChanges.push_back({alpha, ilane, ilane+1, lbias - bias_});
             }
 
             if (lead != cars.end()) {++lead;};
@@ -217,8 +254,8 @@ std::expected<void, std::string> CpuHighway::update(double dt){
     }
 
     // Phase 3: Move the lane changed cars to their new lanes
-    for (auto [carIter, oldlane, newlane] : laneChanges){
-
+    laneChanges = filterLaneChanges(laneChanges, dt);
+    for (auto [carIter, oldlane, newlane, _] : laneChanges){
         auto nh = lanes_[oldlane].extract(carIter);
         lanes_[newlane].insert(std::move(nh));
     }
