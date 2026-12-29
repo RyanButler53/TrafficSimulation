@@ -129,7 +129,7 @@ class Car {
 
     /**
      * @brief Returns the car metadata in the CarData struct. Only called once
-     * This dat includes follow model and lane change parameters. 
+     * This data includes follow model and lane change parameters. 
      * @return CarData 
      */
     CarData data() const;

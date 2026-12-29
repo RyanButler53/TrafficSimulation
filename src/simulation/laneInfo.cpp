@@ -35,8 +35,6 @@ std::optional<LaneBoundary> LaneInterval::getLaneSegment(size_t ilane, double x)
     }
 
 }
-// what if it was just a set if numbers? If the index we find is odd or even it is in a lane ir not
-// 0, 20, 55,60, 85,100 -> 30,40 lower_bound is the same for both AND lower bound is at an odd index
 
 bool LaneInterval::insert(double start, double end, size_t position){
     if (position >= lanes_.size()){
@@ -50,7 +48,7 @@ bool LaneInterval::insert(double start, double end, size_t position){
         const std::set<double>& lane = lanes_[position];
         auto lower = std::lower_bound(lane.begin(), lane.end(), start);
         auto higher = std::lower_bound(lane.begin(), lane.end(), end);
-        // auto diff = std::distance(lane.begin(), lower);
+
         if (lower == higher && lower != lane.end()){
             auto dist = std::distance(lane.begin(), lower);
             if (dist % 2 == 1){
@@ -94,11 +92,10 @@ Environment LaneInterval::getEnv(double start, double end){
     return e;
 }
 
-// LANE INFO  FUNCTIONS
+// LANE INFO FUNCTIONS
 
 LaneInfo::LaneInfo(double bias, double changePressure, double switchThreshold):
     bias_{bias}, changePressure_{changePressure}, switchThreshold_{switchThreshold}{}
-
 
 bool LaneInfo::addSegment(double start, double end, size_t position){
     if (lanes_.insert(start, end, position)){
@@ -161,7 +158,6 @@ bool LaneInfo::lastSegment(double x, size_t ilane) {
 
 double LaneInfo::calculateBias(double x, size_t ilane, Direction dir){
 
-    auto lane = std::make_optional<size_t>(ilane);
     std::vector<double> laneEnds(laneEnds_.size());
 
     // Figure out the of lane segments for ALL lanes. 
