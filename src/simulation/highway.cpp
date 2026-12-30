@@ -95,14 +95,17 @@ void CpuHighway::moveVehicles(std::vector<std::unordered_map<double, double>>& a
 
 std::vector<CpuHighway::LaneChangeData> CpuHighway::filterLaneChanges(std::vector<CpuHighway::LaneChangeData> laneChanges, double dt){
 
-    std::vector<CpuHighway::LaneChangeData> newChanges;
     std::map<std::tuple<double, double, int>, double> priorityMap;
     std::set<std::tuple<double, double, int>> invalidLaneChanges;
     std::vector<std::set<Car>> lanes{nLanes_};
+
+    // Add cars to lanes and map positions to priorities
     for (auto [iter, _, newLane, priority] : laneChanges){
         lanes[newLane].insert(*iter);
         priorityMap.insert({std::make_tuple(iter->getRearPosition(), iter->getPosition(), newLane), priority});
     }
+
+    // Iterate over all lane change cars in all lanes and check if moving the next timestep will cause a crash
     for (const auto& [ilane, lane] : std::views::enumerate(lanes)){
         for (auto [follow, lead] : lane | std::views::pairwise){
             if (!follow.acceleration(lead, dt).has_value()){

@@ -157,7 +157,8 @@ class LaneInterval {
     LaneInfo(double bias, double changePressure, double switchThreshold);
 
     /**
-     * @brief Add a lane segment to a lane. Checks that there is no overlap with existing lane segments. If there is an 
+     * @brief Add a lane segment to a lane. Checks that there is no overlap with existing lane segments. If there is an
+     * overlap, then no new segment is added and the structure is unchanged
      * 
      * @param start Start position of the new lane
      * @param end End position of the new lane. 
@@ -185,7 +186,8 @@ class LaneInterval {
     std::expected<double, std::string> endOfLane(size_t ilane);
 
     /**
-     * @brief Calculates the lane change bias for a car looking to change lanes. A positive bias encourages a lane change and a negative bias prevents one
+     * @brief Calculates the lane change bias for a car looking to change lanes. 
+     * @details A positive bias encourages a lane change and a negative bias discourages one
      * @warning This function has no error handing and can only be called if x exists in both the current and target lanes
      * @param x X position of the current car
      * @param ilane CURRENT lane the car is in
