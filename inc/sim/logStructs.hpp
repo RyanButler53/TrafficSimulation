@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include "packetTypes.hpp"
+#include "shared/databaseTags.hpp"
 
 /**
  * @brief Struct containing the minimum data about each car at a given timestep
@@ -30,13 +31,13 @@
  * @brief Struct containing data about a specific car
  * @details Data is specific to the car follow model and is consistent across all timesteps
  */
-struct [[=PacketType::CAR_DATA]]CarData {
-    double a;     ///< Acceleration
-    double b;     ///< Braking
-    double c;     ///< Max braking in Gipps, min gap in IDM
-    double p;     ///< Lane changing politeness
-    double vdes;  ///< Desired velocity
-    size_t id;    ///< Car id
+struct [[=PacketType::CAR_DATA, =DBTags::Table("carData")]]CarData {
+    double follow_a;     ///< Acceleration
+    double follow_b;     ///< Braking
+    double follow_c;     ///< Max braking in Gipps, min gap in IDM
+    double politeness;     ///< Lane changing politeness
+    double desired_vel;  ///< Desired velocity
+    size_t carID;    ///< Car id
 };
 
 /// @brief Simple struct to hold simulator stats

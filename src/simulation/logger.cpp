@@ -84,7 +84,7 @@ std::expected<void, std::string> FileLogger::writeCars(DataPacket::ptr& carPacke
     std::vector<CarData> data = dynamic_cast<CarMetadataPacket*>(carPacket.get())->moveData();
 
     fs::path fname = basepath_ / fs::path("car_stats.csv");
-    std::ranges::sort(data, [](const CarData& c1, const CarData& c2){return c1.id < c2.id;});
+    std::ranges::sort(data, [](const CarData& c1, const CarData& c2){return c1.carID < c2.carID;});
     if(!fs::exists(fname)){
         std::ofstream out(fname);
         out << "id,a,b,c,p,vdes\n";
@@ -92,7 +92,7 @@ std::expected<void, std::string> FileLogger::writeCars(DataPacket::ptr& carPacke
 
     std::ofstream logfile(fname, std::ios::app);
     for (const CarData& c : data){
-        logfile << c.id << "," << c.a << ","<< c.b << "," << c.c<< "," << c.p << "," << c.vdes <<"\n";
+        logfile << c.carID << "," << c.follow_a << ","<< c.follow_b << "," << c.follow_c<< "," << c.politeness << "," << c.desired_vel <<"\n";
     }
     return {};
 }
@@ -331,12 +331,14 @@ std::expected<std::unique_ptr<DBLogger>, std::string> DBLogger::make(std::string
 std::expected<void, std::string> DBLogger::writeCars(DataPacket::ptr& carPacket) {
 
     std::vector<CarData> cars = dynamic_cast<CarMetadataPacket*>(carPacket.get())->moveData();
-
+    QueryGenerator qGen;
     pqxx::connection connect(connectionStr_);
     try {
         pqxx::work tx(connect);
         for (CarData& cdata : cars){
-            tx.exec(std::format("INSERT INTO carData (carid, jobid, follow_a, follow_b, follow_c, politeness, desired_vel)\nVALUES ({}, {}, {}, {}, {}, {}, {})", cdata.id, jobid_, cdata.a, cdata.b, cdata.c, cdata.p, cdata.vdes));
+            Query q = qGen.insert(cdata, {"jobid"}, pqxx::params{jobid_});
+            tx.exec(q.queryStr_, q.params_);
+            // tx.exec(std::format("INSERT INTO carData (carid, jobid, follow_a, follow_b, follow_c, politeness, desired_vel)\nVALUES ({}, {}, {}, {}, {}, {}, {})", cdata.id, jobid_, cdata.a, cdata.b, cdata.c, cdata.p, cdata.vdes));
         }
         tx.commit();
     } catch(const std::exception& e) {
@@ -384,8 +386,8 @@ std::expected<void, std::string> DBLogger::logEnvironment(const Environment& env
             Query q = qGen.insert(seg, std::vector<std::string>{"jobid"}, pqxx::params{jobid_});
             tx.exec(q.queryStr_, q.params_);
         }
-        std::string query = std::format("INSERT INTO environment (jobid, x0, xf, numLanes)\nVALUES ({}, {}, {}, {})", jobid_, env.x0, env.xf, env.nlanes);
-        tx.exec(query);
+        Query q = qGen.insert(env, std::vector<std::string>{"jobid"}, pqxx::params{jobid_});
+        tx.exec(q.queryStr_, q.params_);
         
         tx.commit();
     }

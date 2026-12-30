@@ -39,5 +39,5 @@ struct [[=DBTags::Table("environment")]] Environment {
     [[=DBTags::skipMem]] std::vector<LaneSegment> emptySegments_;
     double x0;
     double xf;
-    size_t nlanes;
+    [[=DBTags::Column("numLanes")]] size_t nlanes;
 };
