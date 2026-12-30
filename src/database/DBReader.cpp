@@ -277,24 +277,24 @@ std::expected<Checkpoint, std::string> DBReader::queryCheckpoint(std::string job
     try {
         // Car Factory
         pqxx::row factory = tx.exec(factoryQuery).one_row();
-        check.factoryState_.a_dist_ = factory["aDist"].as<std::string>();
-        check.factoryState_.b_dist_ = factory["bDist"].as<std::string>();
-        check.factoryState_.c_dist_ = factory["cDist"].as<std::string>();
-        check.factoryState_.p_dist_ = factory["pDist"].as<std::string>();
-        check.factoryState_.nextCarId_ = factory["nextCarId"].as<size_t>();
-        check.factoryState_.rng_ = factory["rng"].as<uint64_t>();
+        check.factoryState_.aDist = factory["aDist"].as<std::string>();
+        check.factoryState_.bDist = factory["bDist"].as<std::string>();
+        check.factoryState_.cDist = factory["cDist"].as<std::string>();
+        check.factoryState_.pDist = factory["pDist"].as<std::string>();
+        check.factoryState_.nextCarId = factory["nextCarId"].as<size_t>();
+        check.factoryState_.rng = factory["rng"].as<uint64_t>();
 
         // Flow Generator;
         pqxx::result flows = tx.exec(flowQuery);
         for (const pqxx::row& r : flows){
             FlowGeneratorState state;
-            state.distState_ = r["genDist"].as<std::string>();
-            state.v0State_ = r["v0Dist"].as<std::string>();
-            state.vDesState_ = r["vDesDist"].as<std::string>();
-            state.rngState_ = r["rng"].as<uint64_t>();
-            state.numGens_ = r["genAttempts"].as<int>();
-            state.flows_ = r["flowsLeft"].as<long>();
-            state.timestamps_ = r["timestepsLeft"].as<long>();
+            state.genDist = r["genDist"].as<std::string>();
+            state.v0Dist = r["v0Dist"].as<std::string>();
+            state.vDesDist = r["vDesDist"].as<std::string>();
+            state.rng = r["rng"].as<uint64_t>();
+            state.genAttempts = r["genAttempts"].as<int>();
+            state.flowsLeft = r["flowsLeft"].as<long>();
+            state.timestepsLeft = r["timestepsLeft"].as<long>();
 
             size_t lane = r["lane"].as<size_t>();
             double position = r["x"].as<size_t>();

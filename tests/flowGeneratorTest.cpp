@@ -85,7 +85,7 @@ TEST_F(FlowGeneratorTest, adjustedV0){
     EXPECT_EQ(gen->generateFlow(95, 15)->getVelocity(), 15);
     EXPECT_EQ(gen->generateFlow(100, 15)->getVelocity(), 20); // Equal case doesn't slow down
     EXPECT_EQ(gen->generateFlow(115, 15)->getVelocity(), 20);
-    EXPECT_EQ(gen->getState().rngState_, 0); // Generator always skips the rng engine
+    EXPECT_EQ(gen->getState().rng, 0); // Generator always skips the rng engine
 }
 
 
@@ -105,7 +105,7 @@ TEST(FlowGeneratorState, restoreStateNonzeroStdev){
     }
 
     FlowGeneratorState gen1State = gen1.getState();
-    EXPECT_GT(gen1State.rngState_, 0);
+    EXPECT_GT(gen1State.rng, 0);
     // Set up gen2
     RngEngine rng2{std::mt19937{70}};
     FlowGenerator gen2(600, 0, std::make_shared<MockCarFactory>(), 0.2, std::make_shared<RngEngine>(rng2));

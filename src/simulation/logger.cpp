@@ -338,7 +338,6 @@ std::expected<void, std::string> DBLogger::writeCars(DataPacket::ptr& carPacket)
         for (CarData& cdata : cars){
             Query q = qGen.insert(cdata, {"jobid"}, pqxx::params{jobid_});
             tx.exec(q.queryStr_, q.params_);
-            // tx.exec(std::format("INSERT INTO carData (carid, jobid, follow_a, follow_b, follow_c, politeness, desired_vel)\nVALUES ({}, {}, {}, {}, {}, {}, {})", cdata.id, jobid_, cdata.a, cdata.b, cdata.c, cdata.p, cdata.vdes));
         }
         tx.commit();
     } catch(const std::exception& e) {
@@ -407,20 +406,14 @@ std::expected<void, std::string> DBLogger::logCheckpoints(DataPacket::ptr& check
             pqxx::connection connect(connectionStr_);
             pqxx::work tx(connect);
             const CarFactoryState& factory = checkpoint.factoryState_;
+            QueryGenerator factoryGen;
+            Query factoryQuery = factoryGen.insert(factory, {"jobID", "time"}, pqxx::params{jobid_, checkpoint.timestamp_});
+            tx.exec(factoryQuery.queryStr_, factoryQuery.params_);
 
-            tx.exec(
-                "INSERT INTO CarFactories (jobID, time, rng, aDist, bDist, cDist, pDist, nextCarId)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8)", 
-                pqxx::params{jobid_, checkpoint.timestamp_, factory.rng_, factory.a_dist_, 
-                             factory.b_dist_, factory.c_dist_, factory.p_dist_, factory.nextCarId_});
-
-            // Is it ever possible to reflect on a struct, set its members to a database with a primary key annotation? 
+            QueryGenerator flowGen;
             for (const auto& [id, fState] : checkpoint.flowStates_){
-                tx.exec(
-                    "INSERT INTO flowGenerators (jobId, time, lane, x, genDist, v0Dist, vDesDist, genAttempts, rng, flowsLeft, timestepsLeft) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
-                    pqxx::params{jobid_, checkpoint.timestamp_, id.first, id.second,
-                                 fState.distState_, fState.v0State_, fState.vDesState_,
-                                 fState.numGens_, fState.rngState_, fState.flows_,
-                                 fState.timestamps_});
+                Query flowQuery = flowGen.insert(fState, {"jobId", "time", "lane", "x"}, pqxx::params{jobid_, checkpoint.timestamp_, id.first, id.second});
+                tx.exec(flowQuery.queryStr_, flowQuery.params_);
             }
             tx.commit();
         } catch(const std::exception& e) {

@@ -136,24 +136,24 @@ template <typename F>
 CarFactoryState CarFactoryImpl<F>::getState(){
     CarFactoryState state;
     // TODO: Use a template for to iterate over the struct members
-    state.a_dist_ = a_dist.getState();
-    state.b_dist_ = b_dist.getState();
-    state.c_dist_ = c_dist.getState();
-    state.p_dist_ = politeness_dist.getState();
+    state.aDist = a_dist.getState();
+    state.bDist = b_dist.getState();
+    state.cDist = c_dist.getState();
+    state.pDist = politeness_dist.getState();
 
-    state.rng_ = rng_.getState();
-    state.nextCarId_ = carid_;
+    state.rng = rng_.getState();
+    state.nextCarId = carid_;
     return state;
 }
 
 template <typename F>
 void CarFactoryImpl<F>::restoreState(const CarFactoryState& state){
-    a_dist = NormalDistribution(state.a_dist_);
-    b_dist = NormalDistribution(state.b_dist_);
-    c_dist = NormalDistribution(state.c_dist_);
-    politeness_dist = NormalDistribution(state.p_dist_);
+    a_dist = NormalDistribution(state.aDist);
+    b_dist = NormalDistribution(state.bDist);
+    c_dist = NormalDistribution(state.cDist);
+    politeness_dist = NormalDistribution(state.pDist);
 
     // Skip the rng generator forward to the restored state
-    rng_.discard(state.rng_ - rng_.getState());
-    carid_ = state.nextCarId_;
+    rng_.discard(state.rng - rng_.getState());
+    carid_ = state.nextCarId;
 }
