@@ -15,6 +15,7 @@
 #include <pqxx/pqxx>
 #include <unordered_map>
 #include <cstdlib> 
+#include "shared/databaseTags.hpp"
 
 DBReader::DBReader(bool testDB){
     if (testDB){
@@ -33,6 +34,27 @@ std::expected<pqxx::connection, std::string> getConnection(std::string connStr){
         return std::unexpected(std::format("Error Connecting to the database: {}", e.what()));
     }
 }
+
+/**
+ * @brief Utility to fill in an object of type T with values from a database row
+ * 
+ * @tparam T Class/Struct to fill in. This type should be annotated with DBTag::Table() (but this is not enforced)
+ * @param obj Object to fill in. Assumes a POD struct 
+ * @param row Database row that has keys matching elements in struct T
+ */
+template <class T>
+void fromRow(T& obj, const pqxx::row& row){
+    constexpr auto ctx = std::meta::access_context::current();
+    template for (constexpr auto mem : std::define_static_array(std::meta::nonstatic_data_members_of(^^T, ctx))){
+
+        if constexpr (!std::define_static_array(std::meta::annotations_of_with_type(mem, ^^DBTags::ExcludeFromTable)).empty()) {continue;}
+
+        using mem_t = typename [:std::meta::type_of(mem):];
+        std::string colname(std::meta::identifier_of(mem));
+        obj.[:mem:] = row[colname].template as<mem_t>();
+    }
+}
+
 } // anonymous namespace
 
 
@@ -277,24 +299,13 @@ std::expected<Checkpoint, std::string> DBReader::queryCheckpoint(std::string job
     try {
         // Car Factory
         pqxx::row factory = tx.exec(factoryQuery).one_row();
-        check.factoryState_.aDist = factory["aDist"].as<std::string>();
-        check.factoryState_.bDist = factory["bDist"].as<std::string>();
-        check.factoryState_.cDist = factory["cDist"].as<std::string>();
-        check.factoryState_.pDist = factory["pDist"].as<std::string>();
-        check.factoryState_.nextCarId = factory["nextCarId"].as<size_t>();
-        check.factoryState_.rng = factory["rng"].as<uint64_t>();
+        fromRow(check.factoryState_, factory);
 
         // Flow Generator;
         pqxx::result flows = tx.exec(flowQuery);
         for (const pqxx::row& r : flows){
             FlowGeneratorState state;
-            state.genDist = r["genDist"].as<std::string>();
-            state.v0Dist = r["v0Dist"].as<std::string>();
-            state.vDesDist = r["vDesDist"].as<std::string>();
-            state.rng = r["rng"].as<uint64_t>();
-            state.genAttempts = r["genAttempts"].as<int>();
-            state.flowsLeft = r["flowsLeft"].as<long>();
-            state.timestepsLeft = r["timestepsLeft"].as<long>();
+            fromRow(state, r);
 
             size_t lane = r["lane"].as<size_t>();
             double position = r["x"].as<size_t>();
