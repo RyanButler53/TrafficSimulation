@@ -22,6 +22,7 @@
 // Database
 #include <pqxx/pqxx>
 #include "database/databaseInit.hpp"
+#include "database/queryGenerator.hpp"
 
 namespace fs = std::filesystem;
 
@@ -375,22 +376,14 @@ std::expected<void, std::string> DBLogger::logFailure(std::string message) {
 }
 
 std::expected<void, std::string> DBLogger::logEnvironment(const Environment& env){
+    QueryGenerator qGen;
     try {
         pqxx::connection connect(connectionStr_);
         pqxx::work tx(connect);
-        for (const Environment::LaneSegment seg : env.segments_){
-            // std::string query = std::format("INSERT INTO laneSegments (jobid, segmentStart, segmentEnd, rate, position)\nVALUES ({}, {}, {}, {}, {})", jobid_, seg.start, seg.end, seg.rate, seg.position);
-            tx.exec(
-                "INSERT INTO laneSegments (jobid, segmentStart, segmentEnd, rate, position)\nVALUES ($1, $2, $3, $4, $5)",
-                pqxx::params{jobid_, seg.start, seg.end, seg.rate, seg.position});
+        for (const Environment::LaneSegment seg : std::views::concat(env.segments_, env.emptySegments_)){
+            Query q = qGen.insert(seg, std::vector<std::string>{"jobid"}, pqxx::params{jobid_});
+            tx.exec(q.queryStr_, q.params_);
         }
-        for (const Environment::LaneSegment seg : env.emptySegments_){
-            // std::string query = std::format("INSERT INTO laneSegments (jobid, segmentStart, segmentEnd, rate, position)\nVALUES ({}, {}, {}, NULL, {})", jobid_, seg.start, seg.end, seg.position);
-            tx.exec(
-                "INSERT INTO laneSegments (jobid, segmentStart, segmentEnd, rate, position)\nVALUES ($1, $2, $3, $4, $5)",
-                pqxx::params{jobid_, seg.start, seg.end, seg.rate, seg.position});
-        }
-
         std::string query = std::format("INSERT INTO environment (jobid, x0, xf, numLanes)\nVALUES ({}, {}, {}, {})", jobid_, env.x0, env.xf, env.nlanes);
         tx.exec(query);
         

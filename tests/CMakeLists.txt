@@ -54,6 +54,7 @@ TrafficTest(laneinfoTest laneInfoTest.cpp unit shared)
 TrafficTest(flowGeneratorTest flowGeneratorTest.cpp unit shared setup)
 TrafficTest(carFactoryTest carFactoryTest.cpp unit shared setup)
 TrafficTest(randomnessTest randomnessTest.cpp unit shared)
+TrafficTest(queryGeneratorTest queryGeneratorTest.cpp unit database pqxx_wrapper)
 
 
 SingleFixtureTest(dbReaderTest dbManager.cpp integration testutil
