@@ -23,23 +23,15 @@ struct Environment {
     struct LaneSegment {
         double start;
         double end;
-        double rate;
+        std::optional<double> rate;
         int position;
 
         bool operator==(const LaneSegment&) const = default;
     };
 
-    struct EmptySegment{
-        double start;
-        double end;
-        int position;
-
-        bool operator==(const EmptySegment&) const = default;
-
-    };
 
     std::vector<LaneSegment> segments_;
-    std::vector<EmptySegment> emptySegments_;
+    std::vector<LaneSegment> emptySegments_;
     double x0;
     double xf;
     size_t nlanes;

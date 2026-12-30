@@ -160,7 +160,7 @@ class Controller : public oatpp::web::server::api::ApiController {
         return response;
     }
 
-    static EmptySegmentDTO::Wrapper convertEmptySegment(const Environment::EmptySegment& seg){
+    static EmptySegmentDTO::Wrapper convertEmptySegment(const Environment::LaneSegment& seg){
         auto segmentDto = EmptySegmentDTO::createShared();
         segmentDto->start = seg.start;
         segmentDto->end = seg.end;
@@ -172,7 +172,7 @@ class Controller : public oatpp::web::server::api::ApiController {
         auto segmentDto = RoadSegmentDTO::createShared();
         segmentDto->start = seg.start;
         segmentDto->end = seg.end;
-        segmentDto->rate = seg.rate;
+        segmentDto->rate = seg.rate.value();
         segmentDto->position = seg.position;
         return segmentDto;
     }

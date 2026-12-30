@@ -124,12 +124,13 @@ std::expected<void, std::string> FileLogger::logEnvironment(const Environment& e
         YAML::Node segment;
         segment["start"] = seg.start;
         segment["end"] = seg.end;
-        segment["rate"] = seg.rate;
+        if (!seg.rate) {return std::unexpected("Road segment had undefined flow rate");}
+        segment["rate"] = seg.rate.value();
         segment["position"] = seg.position;
         segments.push_back(segment);
     }
 
-    for (const Environment::EmptySegment& eseg : env.emptySegments_){
+    for (const Environment::LaneSegment& eseg : env.emptySegments_){
         YAML::Node segment;
         segment["start"] = eseg.start;
         segment["end"] = eseg.end;
@@ -378,12 +379,16 @@ std::expected<void, std::string> DBLogger::logEnvironment(const Environment& env
         pqxx::connection connect(connectionStr_);
         pqxx::work tx(connect);
         for (const Environment::LaneSegment seg : env.segments_){
-            std::string query = std::format("INSERT INTO laneSegments (jobid, segmentStart, segmentEnd, rate, position)\nVALUES ({}, {}, {}, {}, {})", jobid_, seg.start, seg.end, seg.rate, seg.position);
-            tx.exec(query);
+            // std::string query = std::format("INSERT INTO laneSegments (jobid, segmentStart, segmentEnd, rate, position)\nVALUES ({}, {}, {}, {}, {})", jobid_, seg.start, seg.end, seg.rate, seg.position);
+            tx.exec(
+                "INSERT INTO laneSegments (jobid, segmentStart, segmentEnd, rate, position)\nVALUES ($1, $2, $3, $4, $5)",
+                pqxx::params{jobid_, seg.start, seg.end, seg.rate, seg.position});
         }
-        for (const Environment::EmptySegment seg : env.emptySegments_){
-            std::string query = std::format("INSERT INTO laneSegments (jobid, segmentStart, segmentEnd, rate, position)\nVALUES ({}, {}, {}, NULL, {})", jobid_, seg.start, seg.end, seg.position);
-            tx.exec(query);
+        for (const Environment::LaneSegment seg : env.emptySegments_){
+            // std::string query = std::format("INSERT INTO laneSegments (jobid, segmentStart, segmentEnd, rate, position)\nVALUES ({}, {}, {}, NULL, {})", jobid_, seg.start, seg.end, seg.position);
+            tx.exec(
+                "INSERT INTO laneSegments (jobid, segmentStart, segmentEnd, rate, position)\nVALUES ($1, $2, $3, $4, $5)",
+                pqxx::params{jobid_, seg.start, seg.end, seg.rate, seg.position});
         }
 
         std::string query = std::format("INSERT INTO environment (jobid, x0, xf, numLanes)\nVALUES ({}, {}, {}, {})", jobid_, env.x0, env.xf, env.nlanes);

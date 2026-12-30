@@ -246,7 +246,7 @@ std::expected<Environment, std::string> DBReader::queryEnvironment(std::string j
             
             // Empty unpopulated lane
             if (r["rate"].is_null()){
-                env.emptySegments_.push_back({start, end, position});
+                env.emptySegments_.push_back({start, end, std::nullopt, position});
             } else { // normal segment
                 double rate = r["rate"].as<double>();
                 env.segments_.push_back({start, end, rate, position});

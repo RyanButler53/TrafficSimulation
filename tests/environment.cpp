@@ -50,9 +50,10 @@ class EnvironmentComparison : public ::testing::Test {
             });
         }
         for (YAML::Node n : env["empty-segments"]){
-            e.emptySegments_.push_back(Environment::EmptySegment{
+            e.emptySegments_.push_back(Environment::LaneSegment{
                 n["start"].as<double>(),
                 n["end"].as<double>(),
+                std::nullopt,
                 n["position"].as<int>()
             });
         }
@@ -157,8 +158,8 @@ TEST_F(EnvironmentTest, LaneClosure){
                                                         {0, 10000, 600, 2},
                                                         {6000, 10000, 0, 3}});
 
-        std::vector<Environment::EmptySegment> empty({{2000, 5000, 0}, 
-                                                      {0, 6000, 3}}); 
+        std::vector<Environment::LaneSegment> empty({{2000, 5000, std::nullopt, 0}, 
+                                                      {0, 6000, std::nullopt, 3}}); 
 
         Environment env = EnvironmentTest::fromYaml("algorithm/environment.yml");
         
@@ -190,8 +191,8 @@ TEST_F(EnvironmentTest, PassingLane){
                                                     {300, 1700, 0, 1},
                                                     });
 
-    std::vector<Environment::EmptySegment> empty({{0, 300, 1}, 
-                                                  {1700, 2000, 1}}); 
+    std::vector<Environment::LaneSegment> empty({{0, 300, std::nullopt, 1}, 
+                                                  {1700, 2000, std::nullopt, 1}}); 
 
     Environment env = EnvironmentTest::fromYaml("passing-lane/environment.yml");
     

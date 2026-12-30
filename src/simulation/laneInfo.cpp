@@ -75,17 +75,17 @@ Environment LaneInterval::getEnv(double start, double end){
         std::vector<double> data(lanes_[ilane].begin(), lanes_[ilane].end());
 
         if (data.front() != start){
-            e.emptySegments_.emplace_back(start, data.front(), int(ilane));
+            e.emptySegments_.emplace_back(start, data.front(), std::nullopt, int(ilane));
         }
         if (data.back() != end){
-            e.emptySegments_.emplace_back(data.back(), end, int(ilane));
+            e.emptySegments_.emplace_back(data.back(), end, std::nullopt, int(ilane));
         }
         for (size_t i = 0; i < data.size() - 1; ++i){
             // If i is even, the interval between lanes[i]
             if (i % 2 == 0) {
                 e.segments_.emplace_back(data[i], data[i+1], -1.0, int(ilane));
             } else {
-                e.emptySegments_.emplace_back(data[i], data[i+1], int(ilane));
+                e.emptySegments_.emplace_back(data[i], data[i+1], std::nullopt, int(ilane));
             }
         }
     }
