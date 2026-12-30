@@ -94,7 +94,7 @@ void CpuHighway::moveVehicles(std::vector<std::unordered_map<double, double>>& a
 }
 
 std::vector<CpuHighway::LaneChangeData> CpuHighway::filterLaneChanges(std::vector<CpuHighway::LaneChangeData> laneChanges, double dt){
-    // std::get<0>(laneChanges[0])->getRearPosition();
+
     std::vector<CpuHighway::LaneChangeData> newChanges;
     std::map<std::tuple<double, double, int>, double> priorityMap;
     std::set<std::tuple<double, double, int>> invalidLaneChanges;
@@ -106,9 +106,7 @@ std::vector<CpuHighway::LaneChangeData> CpuHighway::filterLaneChanges(std::vecto
     for (const auto& [ilane, lane] : std::views::enumerate(lanes)){
         for (auto [follow, lead] : lane | std::views::pairwise){
             if (!follow.acceleration(lead, dt).has_value()){
-                std::println("Crash would have occured!");
-                // this is a bad add lane change. We need to determine which "car" has higher priority and mark the other one as a bad lane change to get filtered out. 
-                // make a set of all the bad adds and run a views::filter on lane changes in this map
+                //  This lane change would cause a crash. Determine which car has a higher lane change priority and only move that car
                 double followPriority = priorityMap.find({follow.getRearPosition(), follow.getPosition(), int(ilane)})->second;
                 double leadPriority = priorityMap.find({lead.getRearPosition(), lead.getPosition(), int(ilane)})->second;
                 
