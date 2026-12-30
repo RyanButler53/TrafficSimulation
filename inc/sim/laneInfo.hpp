@@ -157,7 +157,8 @@ class LaneInterval {
     LaneInfo(double bias, double changePressure, double switchThreshold);
 
     /**
-     * @brief Add a lane segment to a lane. Checks that there is no overlap with existing lane segments
+     * @brief Add a lane segment to a lane. Checks that there is no overlap with existing lane segments. If there is an
+     * overlap, then no new segment is added and the structure is unchanged
      * 
      * @param start Start position of the new lane
      * @param end End position of the new lane. 
@@ -185,7 +186,8 @@ class LaneInterval {
     std::expected<double, std::string> endOfLane(size_t ilane);
 
     /**
-     * @brief Calculates the lane change bias for a car looking to change lanes
+     * @brief Calculates the lane change bias for a car looking to change lanes. 
+     * @details A positive bias encourages a lane change and a negative bias discourages one
      * @warning This function has no error handing and can only be called if x exists in both the current and target lanes
      * @param x X position of the current car
      * @param ilane CURRENT lane the car is in
@@ -193,6 +195,13 @@ class LaneInterval {
      * @return Bias for this x position, lane position and lane chang direction
      */
     double calculateBias(double x, size_t ilane, Direction dir);
+
+    /**
+     * @brief Returns the underlying keep-right bias of the highway
+     * 
+     * @return double bias value
+     */
+    double baseBias() const {return bias_;}
 
     /**
      * @brief Returns if the segment x is in is at the end of the lane (encapsulates this computation)
@@ -214,7 +223,7 @@ class LaneInterval {
     /**
      * @brief Gets the envrionment associated with the underlying LaneIntervals 
      * 
-     * @return Populated environment struct with the lane intervals. Passes down to lanes_.getEnd
+     * @return Environment struct populated with the lane intervals. Dispatches to lanes_.getEnv
      */
     inline Environment getEnv(){
         return lanes_.getEnv(startOfRoad_, endOfRoad_);

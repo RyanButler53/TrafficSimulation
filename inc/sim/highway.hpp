@@ -122,7 +122,9 @@ class CpuHighway : public Highway {
      */
     std::vector<CarData> unloggedCars_;
 
-    
+    /// @brief Keep right bias for lane changes
+    double bias_;
+
     /**
      * @brief Gets a cache of acceleration values to use for lookup during lane chance calculatons
      * @details Uses each cars' update function to calculate acceleration if no lane change occurs. 
@@ -153,6 +155,9 @@ class CpuHighway : public Highway {
      * @return std::expected<double, std::string> Acceleration of the car or error message. 
      */
     std::expected<double, std::string> leadCarAcceleration(const Car& c, size_t ilane, double dt);
+
+    using LaneChangeData = std::tuple<std::set<Car>::iterator,int, int, double>;
+    std::vector<LaneChangeData> filterLaneChanges(std::vector<LaneChangeData> laneChanges, double dt);
 
     public: 
 
