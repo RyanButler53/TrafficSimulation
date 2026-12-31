@@ -10,6 +10,8 @@
  */
 
 #include "database/DBReader.hpp"
+#include "database/queryGenerator.hpp"
+
 #include <format>
 #include <iostream>
 #include <pqxx/pqxx>
@@ -292,17 +294,21 @@ std::expected<Checkpoint, std::string> DBReader::queryCheckpoint(std::string job
     if (!connect){return std::unexpected(connect.error());}
 
     Checkpoint check;
-    std::string factoryQuery = std::format("SELECT rng, aDist, bDist, cDist, pDist, nextCarId FROM carFactories INNER JOIN TrafficJobs ON TrafficJobs.jobID = carFactories.jobID WHERE TrafficJobs.jobname = '{}' AND carFactories.time = '{}'", jobname, t);
-    std::string flowQuery =  std::format("SELECT lane, x, genDist, v0Dist, vDesDist, genAttempts, rng, flowsLeft, timestepsLeft FROM flowGenerators INNER JOIN TrafficJobs ON TrafficJobs.JobID = flowGenerators.jobID WHERE TrafficJobs.jobname = '{}' and flowGenerators.time = '{}'", jobname, t);
+    pqxx::params params{jobname, t};
+    QueryGenerator qGen;
+    std::string factoryQuery =  qGen.select<CarFactoryState>(" INNER JOIN TrafficJobs ON TrafficJobs.jobID = carFactories.jobID WHERE TrafficJobs.jobname = $1 AND carFactories.time = $2");
+    std::string flowQuery =  qGen.select<FlowGeneratorState>(" INNER JOIN TrafficJobs ON TrafficJobs.JobID = flowGenerators.jobID WHERE TrafficJobs.jobname = $1 AND flowGenerators.time = $2", {"lane", "x"});
+    // std::println("factory: {}", factoryQuery);
+    // std::println("Flow: {}", flowQuery);
     pqxx::work tx{*connect};
 
     try {
         // Car Factory
-        pqxx::row factory = tx.exec(factoryQuery).one_row();
+        pqxx::row factory = tx.exec(factoryQuery, params).one_row();
         fromRow(check.factoryState_, factory);
 
         // Flow Generator;
-        pqxx::result flows = tx.exec(flowQuery);
+        pqxx::result flows = tx.exec(flowQuery, params);
         for (const pqxx::row& r : flows){
             FlowGeneratorState state;
             fromRow(state, r);
