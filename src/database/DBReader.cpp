@@ -49,11 +49,20 @@ void fromRow(T& obj, const pqxx::row& row){
     constexpr auto ctx = std::meta::access_context::current();
     template for (constexpr auto mem : std::define_static_array(std::meta::nonstatic_data_members_of(^^T, ctx))){
 
-        if constexpr (!std::define_static_array(std::meta::annotations_of_with_type(mem, ^^DBTags::ExcludeFromTable)).empty()) {continue;}
+        if constexpr (std::define_static_array(std::meta::annotations_of_with_type(mem, ^^DBTags::ExcludeFromTable)).empty()) {
+            using mem_t = typename [:std::meta::type_of(mem):];
 
-        using mem_t = typename [:std::meta::type_of(mem):];
-        std::string colname(std::meta::identifier_of(mem));
-        obj.[:mem:] = row[colname].template as<mem_t>();
+            // The colname that we are getting is dependient on a Column type tag
+            std::string colname;
+            static constexpr auto annotations = std::define_static_array(std::meta::annotations_of_with_type(mem, ^^DBTags::Column));
+
+            if constexpr (!annotations.empty()){
+                colname = std::meta::extract<DBTags::Column>(std::meta::constant_of(annotations.front())).name;    
+            } else {
+                colname = std::meta::identifier_of(mem);
+            }
+            obj.[:mem:] = row[colname].template as<mem_t>();
+        }
     }
 }
 
@@ -258,10 +267,12 @@ std::expected<Environment, std::string> DBReader::queryEnvironment(std::string j
     pqxx::work tx{*connect};
 
     Environment env;
-    std::string segmentsQuery = std::format("SELECT segmentStart, segmentEnd, rate, position FROM laneSegments INNER JOIN TrafficJobs ON TrafficJobs.jobID = laneSegments.jobID WHERE TrafficJobs.jobname = '{}' ORDER BY laneSegments.position ASC, laneSegments.segmentStart ASC", jobname);
-    std::string envQuery =  std::format("SELECT x0, xf, numLanes FROM environment INNER JOIN TrafficJobs ON TrafficJobs.JobID = environment.jobID WHERE TrafficJobs.jobname = '{}'", jobname);
+    pqxx::params params{jobname};
+    QueryGenerator qGen;
+    std::string segmentsQuery = qGen.select<Environment::LaneSegment>(" INNER JOIN TrafficJobs ON TrafficJobs.jobID = laneSegments.jobID WHERE TrafficJobs.jobname = $1 ORDER BY laneSegments.position ASC, laneSegments.segmentStart ASC");
+    std::string envQuery =  qGen.select<Environment>(" INNER JOIN TrafficJobs ON TrafficJobs.JobID = environment.jobID WHERE TrafficJobs.jobname = $1");
     try {
-        pqxx::result res = tx.exec(segmentsQuery);
+        pqxx::result res = tx.exec(segmentsQuery, params);
         for (const pqxx::row& r : res){
 
             double start = r["segmentStart"].as<double>();
@@ -277,10 +288,11 @@ std::expected<Environment, std::string> DBReader::queryEnvironment(std::string j
             }
         }
 
-        pqxx::row row = tx.exec(envQuery).one_row();
-        env.nlanes = row["numLanes"].as<int>();
-        env.x0 = row["x0"].as<double>();
-        env.xf = row["xf"].as<double>();
+        pqxx::row row = tx.exec(envQuery, params).one_row();
+        fromRow(env, row);
+        // env.nlanes = row["numLanes"].as<int>();
+        // env.x0 = row["x0"].as<double>();
+        // env.xf = row["xf"].as<double>();
 
         return env;
 
@@ -298,8 +310,6 @@ std::expected<Checkpoint, std::string> DBReader::queryCheckpoint(std::string job
     QueryGenerator qGen;
     std::string factoryQuery =  qGen.select<CarFactoryState>(" INNER JOIN TrafficJobs ON TrafficJobs.jobID = carFactories.jobID WHERE TrafficJobs.jobname = $1 AND carFactories.time = $2");
     std::string flowQuery =  qGen.select<FlowGeneratorState>(" INNER JOIN TrafficJobs ON TrafficJobs.JobID = flowGenerators.jobID WHERE TrafficJobs.jobname = $1 AND flowGenerators.time = $2", {"lane", "x"});
-    // std::println("factory: {}", factoryQuery);
-    // std::println("Flow: {}", flowQuery);
     pqxx::work tx{*connect};
 
     try {
