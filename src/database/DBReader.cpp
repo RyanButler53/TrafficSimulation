@@ -10,11 +10,14 @@
  */
 
 #include "database/DBReader.hpp"
+#include "database/queryGenerator.hpp"
+
 #include <format>
 #include <iostream>
 #include <pqxx/pqxx>
 #include <unordered_map>
 #include <cstdlib> 
+#include "shared/databaseTags.hpp"
 
 DBReader::DBReader(bool testDB){
     if (testDB){
@@ -33,6 +36,36 @@ std::expected<pqxx::connection, std::string> getConnection(std::string connStr){
         return std::unexpected(std::format("Error Connecting to the database: {}", e.what()));
     }
 }
+
+/**
+ * @brief Utility to fill in an object of type T with values from a database row
+ * 
+ * @tparam T Class/Struct to fill in. This type should be annotated with DBTag::Table() (but this is not enforced)
+ * @param obj Object to fill in. Assumes a POD struct 
+ * @param row Database row that has keys matching elements in struct T
+ */
+template <class T>
+void fromRow(T& obj, const pqxx::row& row){
+    constexpr auto ctx = std::meta::access_context::current();
+    template for (constexpr auto mem : std::define_static_array(std::meta::nonstatic_data_members_of(^^T, ctx))){
+
+        if constexpr (std::define_static_array(std::meta::annotations_of_with_type(mem, ^^DBTags::ExcludeFromTable)).empty()) {
+            using mem_t = typename [:std::meta::type_of(mem):];
+
+            // The colname that we are getting is dependient on a Column type tag
+            std::string colname;
+            static constexpr auto annotations = std::define_static_array(std::meta::annotations_of_with_type(mem, ^^DBTags::Column));
+
+            if constexpr (!annotations.empty()){
+                colname = std::meta::extract<DBTags::Column>(std::meta::constant_of(annotations.front())).name;    
+            } else {
+                colname = std::meta::identifier_of(mem);
+            }
+            obj.[:mem:] = row[colname].template as<mem_t>();
+        }
+    }
+}
+
 } // anonymous namespace
 
 
@@ -44,34 +77,15 @@ std::expected<JobData, std::string> DBReader::queryJobs(std::string jobname){
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
     pqxx::work tx{*connect};
-    pqxx::result result;
+    
     try {
-        result = tx.exec(querystr);
+        pqxx::row row = tx.exec(querystr).one_row();
+        JobData data; 
+        fromRow(data, row);
+        return data;
     } catch(const std::exception& e) {
         return std::unexpected(std::format("Error executing SELECT query: {}",  e.what()));
     }
-
-    if (result.empty()) {
-        return std::unexpected("No job named " + jobname);
-    }
-    pqxx::row r = result[0];
-    std::string name, cfgfile, error, status, followModel;
-    int numCars;
-    float runtime;
-    try {
-        name = r["jobname"].as<std::string>();
-        cfgfile = r["configfile"].as<std::string>();
-        error = r["error"].as<std::string>();
-        status = r["status"].as<std::string>();
-        followModel = r["followModel"].as<std::string>();
-        numCars = r["numCars"].as<int>();
-        runtime = r["runtime"].as<float>();
-
-    } catch(const std::exception& e) {
-        return std::unexpected("Error converting name, cfgfile, error or status to a string");
-    }
-
-    return JobData{name, cfgfile, error, status, followModel, numCars, runtime};
 }
 
 std::expected<std::vector<JobData>, std::string> DBReader::queryJobs(){
@@ -81,14 +95,15 @@ std::expected<std::vector<JobData>, std::string> DBReader::queryJobs(){
     pqxx::work tx{*connect};
     std::vector<JobData> data;
     try {
-        for (auto [name, cfg, status, error, followModel, numCars, runtime] : tx.query<std::string, std::string, std::string, std::string, std::string, int, float>(querystr)){
-            data.push_back({name, cfg, error, status, followModel, numCars, runtime});
-        }    
+        for (pqxx::row r: tx.exec(querystr)){
+            JobData job;
+            fromRow(job, r);
+            data.push_back(job);
+        }
+        return data;
     } catch(const std::exception& e) {
         return std::unexpected(std::format("Error in SELECT query from DB Reader: ", e.what()));
     }
-    
-    return data;
 }
 
 // CAR METADATA
@@ -98,19 +113,16 @@ std::expected<CarMetadata, std::string>  DBReader::queryCars(std::string jobname
     if (!connect){return std::unexpected(connect.error());}
     pqxx::work tx{*connect};
 
-    std::string querystr = std::format("SELECT follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE jobname = '{}' and carid = {}", jobname, carid);
-    pqxx::result result = tx.exec(querystr);
-    if (result.empty()) {
-        return std::unexpected(std::format("No car with id {} in job named {}", carid, jobname));
-    }
+    ///@todo Use cardata once API side and SImulator side structs are united
+    std::string querystr = std::format("SELECT carid, follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE TrafficJobs.jobname = '{}' and carid = {}", jobname, carid);
+
     try {
-        pqxx::row r = result[0];
-        FollowModelParams modelParams = {
-            r["follow_a"].as<float>(),
-            r["follow_b"].as<float>(),
-            r["follow_c"].as<float>()
-        };
-        return CarMetadata{modelParams, r["politeness"].as<float>(), r["desired_vel"].as<float>(), carid};
+        pqxx::row r = tx.exec(querystr).one_row();
+        FollowModelParams modelParams;
+        fromRow(modelParams, r);
+        CarMetadata meta{modelParams};
+        fromRow(meta, r);
+        return meta;
     } catch(const std::exception& e) {
         return std::unexpected(std::format("Error getting Car Metadata: {}", e.what()));
     }
@@ -120,13 +132,17 @@ std::expected<std::vector<CarMetadata>, std::string> DBReader::queryCars(std::st
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
     pqxx::work tx{*connect};
-    std::string querystr = std::format("SELECT carid, follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE jobname = '{}'", jobname);
-
+    // @todo: Use CarData struct when united between Simulation and API side to generate the query
+    std::string querystr = "SELECT carid, follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE TrafficJobs.jobname = $1";
     std::vector<CarMetadata> data;
     
     try {
-        for (auto [carid, a, b, c, p, v] : tx.query<int, float, float, float, float, float>(querystr)){
-            data.push_back({{a,b,c}, p, v, carid});
+        for (pqxx::row r : tx.exec(querystr, pqxx::params{jobname})){
+            FollowModelParams modelParams;
+            fromRow(modelParams, r);
+            CarMetadata meta{modelParams};
+            fromRow(meta, r);
+            data.push_back(meta);
         }
     }
     catch(const std::exception& e){
@@ -141,7 +157,7 @@ std::expected<std::vector<CarMetadata>, std::string> DBReader::queryCars(std::st
 
 // RAW DATA 
 
-std::expected<RawData, std::string>  DBReader::queryData(std::string jobname, int carid){
+std::expected<RawData, std::string> DBReader::queryData(std::string jobname, int carid){
     std::string querystr = std::format("SELECT x, v, t, lane FROM snapshotData INNER JOIN TrafficJobs ON TrafficJobs.JobID = snapshotData.jobid WHERE TrafficJobs.jobname = '{}' and snapshotData.carid = {} ORDER BY snapshotData.t ASC", jobname, carid);
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
@@ -234,10 +250,12 @@ std::expected<Environment, std::string> DBReader::queryEnvironment(std::string j
     pqxx::work tx{*connect};
 
     Environment env;
-    std::string segmentsQuery = std::format("SELECT segmentStart, segmentEnd, rate, position FROM laneSegments INNER JOIN TrafficJobs ON TrafficJobs.jobID = laneSegments.jobID WHERE TrafficJobs.jobname = '{}' ORDER BY laneSegments.position ASC, laneSegments.segmentStart ASC", jobname);
-    std::string envQuery =  std::format("SELECT x0, xf, numLanes FROM environment INNER JOIN TrafficJobs ON TrafficJobs.JobID = environment.jobID WHERE TrafficJobs.jobname = '{}'", jobname);
+    QueryGenerator qGen;
+    pqxx::params params{jobname};
+    std::string  segmentsQuery = qGen.select<Environment::LaneSegment>(jobname, " ORDER BY laneSegments.position ASC, laneSegments.segmentStart ASC");
+    std::string envQuery =  qGen.select<Environment>(jobname, "");
     try {
-        pqxx::result res = tx.exec(segmentsQuery);
+        pqxx::result res = tx.exec(segmentsQuery, params);
         for (const pqxx::row& r : res){
 
             double start = r["segmentStart"].as<double>();
@@ -246,18 +264,15 @@ std::expected<Environment, std::string> DBReader::queryEnvironment(std::string j
             
             // Empty unpopulated lane
             if (r["rate"].is_null()){
-                env.emptySegments_.push_back({start, end, position});
+                env.emptySegments_.push_back({start, end, std::nullopt, position});
             } else { // normal segment
                 double rate = r["rate"].as<double>();
                 env.segments_.push_back({start, end, rate, position});
             }
         }
 
-        pqxx::row row = tx.exec(envQuery).one_row();
-        env.nlanes = row["numLanes"].as<int>();
-        env.x0 = row["x0"].as<double>();
-        env.xf = row["xf"].as<double>();
-
+        pqxx::row row = tx.exec(envQuery, params).one_row();
+        fromRow(env, row);
         return env;
 
     } catch(const std::exception& e) {
@@ -270,31 +285,22 @@ std::expected<Checkpoint, std::string> DBReader::queryCheckpoint(std::string job
     if (!connect){return std::unexpected(connect.error());}
 
     Checkpoint check;
-    std::string factoryQuery = std::format("SELECT rng, aDist, bDist, cDist, pDist, nextCarId FROM carFactories INNER JOIN TrafficJobs ON TrafficJobs.jobID = carFactories.jobID WHERE TrafficJobs.jobname = '{}' AND carFactories.time = '{}'", jobname, t);
-    std::string flowQuery =  std::format("SELECT lane, x, genDist, v0Dist, vDesDist, genAttempts, rng, flowsLeft, timestepsLeft FROM flowGenerators INNER JOIN TrafficJobs ON TrafficJobs.JobID = flowGenerators.jobID WHERE TrafficJobs.jobname = '{}' and flowGenerators.time = '{}'", jobname, t);
+    pqxx::params params{jobname, t};
+    QueryGenerator qGen;
+    std::string factoryQuery =  qGen.select<CarFactoryState>(jobname, " AND carFactories.time = $2");
+    std::string flowQuery =  qGen.select<FlowGeneratorState>(jobname, " AND flowGenerators.time = $2", {"lane", "x"});
     pqxx::work tx{*connect};
 
     try {
         // Car Factory
-        pqxx::row factory = tx.exec(factoryQuery).one_row();
-        check.factoryState_.a_dist_ = factory["aDist"].as<std::string>();
-        check.factoryState_.b_dist_ = factory["bDist"].as<std::string>();
-        check.factoryState_.c_dist_ = factory["cDist"].as<std::string>();
-        check.factoryState_.p_dist_ = factory["pDist"].as<std::string>();
-        check.factoryState_.nextCarId_ = factory["nextCarId"].as<size_t>();
-        check.factoryState_.rng_ = factory["rng"].as<uint64_t>();
+        pqxx::row factory = tx.exec(factoryQuery, params).one_row();
+        fromRow(check.factoryState_, factory);
 
         // Flow Generator;
-        pqxx::result flows = tx.exec(flowQuery);
+        pqxx::result flows = tx.exec(flowQuery, params);
         for (const pqxx::row& r : flows){
             FlowGeneratorState state;
-            state.distState_ = r["genDist"].as<std::string>();
-            state.v0State_ = r["v0Dist"].as<std::string>();
-            state.vDesState_ = r["vDesDist"].as<std::string>();
-            state.rngState_ = r["rng"].as<uint64_t>();
-            state.numGens_ = r["genAttempts"].as<int>();
-            state.flows_ = r["flowsLeft"].as<long>();
-            state.timestamps_ = r["timestepsLeft"].as<long>();
+            fromRow(state, r);
 
             size_t lane = r["lane"].as<size_t>();
             double position = r["x"].as<size_t>();

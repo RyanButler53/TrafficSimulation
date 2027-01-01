@@ -3,7 +3,7 @@
 jobinfo:
   jobname: large-lane-closure
   type: "continuous" # differentiates between adding cars upfront or online
-  time: 190
+  time: 1100
   timestep: 0.2
   seed: 70
   logtype: "null"

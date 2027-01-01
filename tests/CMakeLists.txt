@@ -54,6 +54,7 @@ TrafficTest(laneinfoTest laneInfoTest.cpp unit shared)
 TrafficTest(flowGeneratorTest flowGeneratorTest.cpp unit shared setup)
 TrafficTest(carFactoryTest carFactoryTest.cpp unit shared setup)
 TrafficTest(randomnessTest randomnessTest.cpp unit shared)
+TrafficTest(queryGeneratorTest queryGeneratorTest.cpp unit database pqxx_wrapper)
 
 
 SingleFixtureTest(dbReaderTest dbManager.cpp integration testutil
@@ -88,6 +89,7 @@ if (CURL_FOUND)
     include(FetchContent)
     FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz)
     FetchContent_MakeAvailable(json)
+    set_target_properties(nlohmann_json PROPERTIES SYSTEM TRUE) # Turn off warnings on these headers
 
     SingleFixtureTest(apiTest apiTest.cpp integration api 
                                                       nlohmann_json::nlohmann_json

@@ -41,8 +41,8 @@ class CarFactoryTest : public ::testing::Test {
         generateCars(100);
 
         auto curState = factory_->getState();
-        EXPECT_GT(curState.rng_, 0); // Must have run rng engine at least once
-        ASSERT_EQ(curState.nextCarId_, 100); // 100 will be the NEXT car id
+        EXPECT_GT(curState.rng, 0); // Must have run rng engine at least once
+        ASSERT_EQ(curState.nextCarId, 100); // 100 will be the NEXT car id
     }
 };
 

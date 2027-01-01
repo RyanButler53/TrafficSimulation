@@ -22,6 +22,7 @@
 // Database
 #include <pqxx/pqxx>
 #include "database/databaseInit.hpp"
+#include "database/queryGenerator.hpp"
 
 namespace fs = std::filesystem;
 
@@ -83,7 +84,7 @@ std::expected<void, std::string> FileLogger::writeCars(DataPacket::ptr& carPacke
     std::vector<CarData> data = dynamic_cast<CarMetadataPacket*>(carPacket.get())->moveData();
 
     fs::path fname = basepath_ / fs::path("car_stats.csv");
-    std::ranges::sort(data, [](const CarData& c1, const CarData& c2){return c1.id < c2.id;});
+    std::ranges::sort(data, [](const CarData& c1, const CarData& c2){return c1.carID < c2.carID;});
     if(!fs::exists(fname)){
         std::ofstream out(fname);
         out << "id,a,b,c,p,vdes\n";
@@ -91,7 +92,7 @@ std::expected<void, std::string> FileLogger::writeCars(DataPacket::ptr& carPacke
 
     std::ofstream logfile(fname, std::ios::app);
     for (const CarData& c : data){
-        logfile << c.id << "," << c.a << ","<< c.b << "," << c.c<< "," << c.p << "," << c.vdes <<"\n";
+        logfile << c.carID << "," << c.follow_a << ","<< c.follow_b << "," << c.follow_c<< "," << c.politeness << "," << c.desired_vel <<"\n";
     }
     return {};
 }
@@ -124,12 +125,13 @@ std::expected<void, std::string> FileLogger::logEnvironment(const Environment& e
         YAML::Node segment;
         segment["start"] = seg.start;
         segment["end"] = seg.end;
-        segment["rate"] = seg.rate;
+        if (!seg.rate) {return std::unexpected("Road segment had undefined flow rate");}
+        segment["rate"] = seg.rate.value();
         segment["position"] = seg.position;
         segments.push_back(segment);
     }
 
-    for (const Environment::EmptySegment& eseg : env.emptySegments_){
+    for (const Environment::LaneSegment& eseg : env.emptySegments_){
         YAML::Node segment;
         segment["start"] = eseg.start;
         segment["end"] = eseg.end;
@@ -329,12 +331,13 @@ std::expected<std::unique_ptr<DBLogger>, std::string> DBLogger::make(std::string
 std::expected<void, std::string> DBLogger::writeCars(DataPacket::ptr& carPacket) {
 
     std::vector<CarData> cars = dynamic_cast<CarMetadataPacket*>(carPacket.get())->moveData();
-
+    QueryGenerator qGen;
     pqxx::connection connect(connectionStr_);
     try {
         pqxx::work tx(connect);
         for (CarData& cdata : cars){
-            tx.exec(std::format("INSERT INTO carData (carid, jobid, follow_a, follow_b, follow_c, politeness, desired_vel)\nVALUES ({}, {}, {}, {}, {}, {}, {})", cdata.id, jobid_, cdata.a, cdata.b, cdata.c, cdata.p, cdata.vdes));
+            Query q = qGen.insert(cdata, {"jobid"}, pqxx::params{jobid_});
+            tx.exec(q.queryStr_, q.params_);
         }
         tx.commit();
     } catch(const std::exception& e) {
@@ -374,20 +377,16 @@ std::expected<void, std::string> DBLogger::logFailure(std::string message) {
 }
 
 std::expected<void, std::string> DBLogger::logEnvironment(const Environment& env){
+    QueryGenerator qGen;
     try {
         pqxx::connection connect(connectionStr_);
         pqxx::work tx(connect);
-        for (const Environment::LaneSegment seg : env.segments_){
-            std::string query = std::format("INSERT INTO laneSegments (jobid, segmentStart, segmentEnd, rate, position)\nVALUES ({}, {}, {}, {}, {})", jobid_, seg.start, seg.end, seg.rate, seg.position);
-            tx.exec(query);
+        for (const Environment::LaneSegment seg : std::views::concat(env.segments_, env.emptySegments_)){
+            Query q = qGen.insert(seg, std::vector<std::string>{"jobid"}, pqxx::params{jobid_});
+            tx.exec(q.queryStr_, q.params_);
         }
-        for (const Environment::EmptySegment seg : env.emptySegments_){
-            std::string query = std::format("INSERT INTO laneSegments (jobid, segmentStart, segmentEnd, rate, position)\nVALUES ({}, {}, {}, NULL, {})", jobid_, seg.start, seg.end, seg.position);
-            tx.exec(query);
-        }
-
-        std::string query = std::format("INSERT INTO environment (jobid, x0, xf, numLanes)\nVALUES ({}, {}, {}, {})", jobid_, env.x0, env.xf, env.nlanes);
-        tx.exec(query);
+        Query q = qGen.insert(env, std::vector<std::string>{"jobid"}, pqxx::params{jobid_});
+        tx.exec(q.queryStr_, q.params_);
         
         tx.commit();
     }
@@ -407,20 +406,14 @@ std::expected<void, std::string> DBLogger::logCheckpoints(DataPacket::ptr& check
             pqxx::connection connect(connectionStr_);
             pqxx::work tx(connect);
             const CarFactoryState& factory = checkpoint.factoryState_;
+            QueryGenerator factoryGen;
+            Query factoryQuery = factoryGen.insert(factory, {"jobID", "time"}, pqxx::params{jobid_, checkpoint.timestamp_});
+            tx.exec(factoryQuery.queryStr_, factoryQuery.params_);
 
-            tx.exec(
-                "INSERT INTO CarFactories (jobID, time, rng, aDist, bDist, cDist, pDist, nextCarId)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8)", 
-                pqxx::params{jobid_, checkpoint.timestamp_, factory.rng_, factory.a_dist_, 
-                             factory.b_dist_, factory.c_dist_, factory.p_dist_, factory.nextCarId_});
-
-            // Is it ever possible to reflect on a struct, set its members to a database with a primary key annotation? 
+            QueryGenerator flowGen;
             for (const auto& [id, fState] : checkpoint.flowStates_){
-                tx.exec(
-                    "INSERT INTO flowGenerators (jobId, time, lane, x, genDist, v0Dist, vDesDist, genAttempts, rng, flowsLeft, timestepsLeft) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
-                    pqxx::params{jobid_, checkpoint.timestamp_, id.first, id.second,
-                                 fState.distState_, fState.v0State_, fState.vDesState_,
-                                 fState.numGens_, fState.rngState_, fState.flows_,
-                                 fState.timestamps_});
+                Query flowQuery = flowGen.insert(fState, {"jobId", "time", "lane", "x"}, pqxx::params{jobid_, checkpoint.timestamp_, id.first, id.second});
+                tx.exec(flowQuery.queryStr_, flowQuery.params_);
             }
             tx.commit();
         } catch(const std::exception& e) {

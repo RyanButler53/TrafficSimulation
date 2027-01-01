@@ -3,19 +3,20 @@
 #pragma once
 #include <vector>
 #include <string>
+#include "shared/databaseTags.hpp"
 
 /**
  * @brief Struct to hold top level job data. Unique to each job. 
  * 
  */
 struct JobData {
-    std::string jobName_;
-    std::string cfgPath_; // Text of the entire yaml file. 
-    std::string errorMsg_; // Is empty when no error is present
-    std::string status_;
-    std::string driverModel_;
-    int numCars_;
-    float runtime_;
+    [[=DBTags::Column("jobname")]]     std::string jobName_;
+    [[=DBTags::Column("configfile")]]  std::string cfgPath_; // Text of the entire yaml file. 
+    [[=DBTags::Column("error")]]       std::string errorMsg_; // Is empty when no error is present
+    [[=DBTags::Column("status")]]      std::string status_;
+    [[=DBTags::Column("followModel")]] std::string driverModel_;
+    [[=DBTags::Column("numCars")]]     int numCars_;
+    [[=DBTags::Column("runtime")]]     float runtime_;
 };
 
 /**
@@ -23,9 +24,9 @@ struct JobData {
  * 
  */
 struct FollowModelParams {
-    float a_; ///< acceleration
-    float b_; ///< braking corefficient
-    float c_; ///< Either max braking or safety gap depending on follow model
+    [[=DBTags::Column("follow_a")]] float a_; ///< acceleration
+    [[=DBTags::Column("follow_b")]] float b_; ///< braking corefficient
+    [[=DBTags::Column("follow_c")]] float c_; ///< Either max braking or safety gap depending on follow model
 };
 
 /**
@@ -33,10 +34,10 @@ struct FollowModelParams {
  * 
  */
 struct CarMetadata {
-    FollowModelParams model_; ///< Follow Model
-    float politeness_;
-    float vDes_; ///< desired velocity
-    int id_; ///< Car ID
+    [[=DBTags::skipMem]]               FollowModelParams model_; ///< Follow Model
+    [[=DBTags::Column("politeness")]]  float politeness_;
+    [[=DBTags::Column("desired_vel")]] float vDes_; ///< desired velocity
+    [[=DBTags::Column("carid")]]       int id_; ///< Car ID
 };
 
 /**

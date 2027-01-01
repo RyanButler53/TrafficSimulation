@@ -16,19 +16,20 @@
 #include <vector>
 #include <map>
 #include "sim/packetTypes.hpp"
+#include "databaseTags.hpp"
 
 /**
  * @brief Struct encapsulating the state oxf the FlowGenerator. 
  * 
  */
-struct FlowGeneratorState {
-    uint64_t rngState_; ///< Number of rng rolls
-    std::string distState_; ///< Serialized state of the uniform generation rng (0-1)
-    std::string v0State_; ///< Serialized state of the initial velocity normal distribution
-    std::string vDesState_; ///< Serialized state of the desired velocity normal distribution
-    int numGens_; ///< Used to tick the time forward
-    long flows_; ///< Number of flows left in the hour
-    long timestamps_; ///< Number of timestamps left in the hour
+struct [[=DBTags::Table("flowGenerators")]] FlowGeneratorState {
+    uint64_t rng; ///< Number of rng rolls
+    std::string genDist; ///< Serialized state of the uniform generation rng (0-1)
+    std::string v0Dist; ///< Serialized state of the initial velocity normal distribution
+    std::string vDesDist; ///< Serialized state of the desired velocity normal distribution
+    int genAttempts; ///< Used to tick the time forward
+    long flowsLeft; ///< Number of flows left in the hour
+    long timestepsLeft; ///< Number of timestamps left in the hour
 
     friend bool operator==(const FlowGeneratorState& f1, const FlowGeneratorState& f2) {
         return equality::operatorEquals(f1, f2);
@@ -39,13 +40,13 @@ struct FlowGeneratorState {
  * @brief Struct representing the entire state of the CarFactory. 
  * 
  */
-struct CarFactoryState {
-    std::string a_dist_; ///< Serialized state of the normal distribution for a term of the follow model
-    std::string b_dist_; ///< Serialized state of the normal distribution for b term of the follow model
-    std::string c_dist_; ///< Serialized state of the normal distribution for c term of the follow model
-    std::string p_dist_; ///< Serialized state of the normal distribution for politeness term of the lane change model
-    size_t nextCarId_; ///< Car id of the next car generated without supplying all parameters
-    uint64_t rng_; ///< Number of rng engine rolls
+struct [[=DBTags::Table("carFactories")]] CarFactoryState {
+    std::string aDist; ///< Serialized state of the normal distribution for a term of the follow model
+    std::string bDist; ///< Serialized state of the normal distribution for b term of the follow model
+    std::string cDist; ///< Serialized state of the normal distribution for c term of the follow model
+    std::string pDist; ///< Serialized state of the normal distribution for politeness term of the lane change model
+    size_t nextCarId; ///< Car id of the next car generated without supplying all parameters
+    uint64_t rng; ///< Number of rng engine rolls
 
     friend bool operator==(const CarFactoryState& f1, const CarFactoryState& f2) {
         return equality::operatorEquals(f1, f2);

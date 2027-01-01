@@ -28,27 +28,27 @@ double FlowGenerator::rollRng(const RandomGenerator::ptr& dist){
 }
 
 void FlowGenerator::restoreState(const FlowGeneratorState& state){
-    rng_->discard(state.rngState_ - rng_->getState());
-    for (auto _ : std::views::iota(0, state.numGens_)){
+    rng_->discard(state.rng - rng_->getState());
+    for (auto _ : std::views::iota(0, state.genAttempts)){
         time_ += dt_;
     }
 
-    dist_ = std::make_shared<UniformDistribution>(state.distState_);
-    v0Dist_ = std::make_shared<NormalDistribution>(state.v0State_);
-    vDesDist_ = std::make_shared<NormalDistribution>(state.vDesState_);
-    flowsLeft_ = state.flows_;
-    timestepsLeft_ = state.timestamps_;
+    dist_ = std::make_shared<UniformDistribution>(state.genDist);
+    v0Dist_ = std::make_shared<NormalDistribution>(state.v0Dist);
+    vDesDist_ = std::make_shared<NormalDistribution>(state.vDesDist);
+    flowsLeft_ = state.flowsLeft;
+    timestepsLeft_ = state.timestepsLeft;
 }
 
 FlowGeneratorState FlowGenerator::getState() const {
     FlowGeneratorState s;
-    s.distState_ = dist_->getState();
-    s.v0State_ = v0Dist_->getState();
-    s.vDesState_ = vDesDist_->getState();
-    s.numGens_ = std::lround(time_/dt_);
-    s.rngState_ = rng_->getState();
-    s.flows_ = flowsLeft_;
-    s.timestamps_ = timestepsLeft_;
+    s.genDist = dist_->getState();
+    s.v0Dist = v0Dist_->getState();
+    s.vDesDist = vDesDist_->getState();
+    s.genAttempts = std::lround(time_/dt_);
+    s.rng = rng_->getState();
+    s.flowsLeft = flowsLeft_;
+    s.timestepsLeft = timestepsLeft_;
     return s;
 }
 
