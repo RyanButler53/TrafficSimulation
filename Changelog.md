@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- Database Queries are now handled via reflection, which should streamline adding fields to the database
+- Database Queries are now handled via reflection, which should streamline adding fields to the database (#85)
 
 ## [1.1.0] - 12/28/2026
 
