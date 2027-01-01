@@ -35,9 +35,9 @@ struct FollowModelParams {
  */
 struct CarMetadata {
     [[=DBTags::skipMem]]               FollowModelParams model_; ///< Follow Model
-    [[=DBTags::skipMem]]               int id_; ///< Car ID
     [[=DBTags::Column("politeness")]]  float politeness_;
     [[=DBTags::Column("desired_vel")]] float vDes_; ///< desired velocity
+    [[=DBTags::Column("carid")]]       int id_; ///< Car ID
 };
 
 /**

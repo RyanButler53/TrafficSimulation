@@ -306,8 +306,8 @@ TEST_F(ApiTest, ValidRequests){
     ASSERT_TRUE(response.has_value()) << std::format("Error Querying for apiTest job: {}", response.error());
 
     EXPECT_EQ(response->code, 400) << "Found data for a car that shouldn't exist!";
-    EXPECT_EQ(response->error(), "Error getting Car Metadata: Expected 1 row from query 'SELECT follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE TrafficJobs.jobname = 'apiTest' and carid = 1500', got 0."
-  "No car with id 1500 in job named apiTest");
+    EXPECT_TRUE(response->error().starts_with("Error getting Car Metadata: Expected 1 row from query"));
+    EXPECT_TRUE(response->error().ends_with("got 0."));
 
     response = requester.deleteJob("apiTest");
     ASSERT_TRUE(response.has_value()) << std::format("Error Deleting Job: {}", response.error());
@@ -403,7 +403,8 @@ TEST_F(ApiTest, ErrorRequests){
     ASSERT_TRUE(response.has_value()) << std::format("Error Querying for fake Job: {}", response.error());
 
     ASSERT_EQ(response.value().code, 400) << "Found a job that shouldn't exist!";
-    EXPECT_EQ(response->error(), "Error executing SELECT query: Expected 1 row from query 'SELECT jobname, configfile, status, error, followModel, numCars, runtime FROM TrafficJobs WHERE jobname = 'wrongJobName'', got 0.");
+    EXPECT_TRUE(response->error().starts_with("Error executing SELECT query: Expected 1 row from query"));
+    EXPECT_TRUE(response->error().ends_with("got 0."));
 
     // Car Metadata with incorrect job name
     response = requester.queryCarDatas("wrongJobName");

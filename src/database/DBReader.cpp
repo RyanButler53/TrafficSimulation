@@ -114,13 +114,13 @@ std::expected<CarMetadata, std::string>  DBReader::queryCars(std::string jobname
     pqxx::work tx{*connect};
 
     ///@todo Use cardata once API side and SImulator side structs are united
-    std::string querystr = std::format("SELECT follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE TrafficJobs.jobname = '{}' and carid = {}", jobname, carid);
+    std::string querystr = std::format("SELECT carid, follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE TrafficJobs.jobname = '{}' and carid = {}", jobname, carid);
 
     try {
         pqxx::row r = tx.exec(querystr).one_row();
         FollowModelParams modelParams;
         fromRow(modelParams, r);
-        CarMetadata meta{modelParams, carid};
+        CarMetadata meta{modelParams};
         fromRow(meta, r);
         return meta;
     } catch(const std::exception& e) {
