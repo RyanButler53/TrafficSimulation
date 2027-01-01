@@ -77,34 +77,15 @@ std::expected<JobData, std::string> DBReader::queryJobs(std::string jobname){
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
     pqxx::work tx{*connect};
-    pqxx::result result;
+    
     try {
-        result = tx.exec(querystr);
+        pqxx::row row = tx.exec(querystr).one_row();
+        JobData data; 
+        fromRow(data, row);
+        return data;
     } catch(const std::exception& e) {
         return std::unexpected(std::format("Error executing SELECT query: {}",  e.what()));
     }
-
-    if (result.empty()) {
-        return std::unexpected("No job named " + jobname);
-    }
-    pqxx::row r = result[0];
-    std::string name, cfgfile, error, status, followModel;
-    int numCars;
-    float runtime;
-    try {
-        name = r["jobname"].as<std::string>();
-        cfgfile = r["configfile"].as<std::string>();
-        error = r["error"].as<std::string>();
-        status = r["status"].as<std::string>();
-        followModel = r["followModel"].as<std::string>();
-        numCars = r["numCars"].as<int>();
-        runtime = r["runtime"].as<float>();
-
-    } catch(const std::exception& e) {
-        return std::unexpected("Error converting name, cfgfile, error or status to a string");
-    }
-
-    return JobData{name, cfgfile, error, status, followModel, numCars, runtime};
 }
 
 std::expected<std::vector<JobData>, std::string> DBReader::queryJobs(){
@@ -114,14 +95,15 @@ std::expected<std::vector<JobData>, std::string> DBReader::queryJobs(){
     pqxx::work tx{*connect};
     std::vector<JobData> data;
     try {
-        for (auto [name, cfg, status, error, followModel, numCars, runtime] : tx.query<std::string, std::string, std::string, std::string, std::string, int, float>(querystr)){
-            data.push_back({name, cfg, error, status, followModel, numCars, runtime});
-        }    
+        for (pqxx::row r: tx.exec(querystr)){
+            JobData job;
+            fromRow(job, r);
+            data.push_back(job);
+        }
+        return data;
     } catch(const std::exception& e) {
         return std::unexpected(std::format("Error in SELECT query from DB Reader: ", e.what()));
     }
-    
-    return data;
 }
 
 // CAR METADATA
@@ -131,19 +113,16 @@ std::expected<CarMetadata, std::string>  DBReader::queryCars(std::string jobname
     if (!connect){return std::unexpected(connect.error());}
     pqxx::work tx{*connect};
 
+    ///@todo Use cardata once API side and SImulator side structs are united
     std::string querystr = std::format("SELECT follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE TrafficJobs.jobname = '{}' and carid = {}", jobname, carid);
-    pqxx::result result = tx.exec(querystr);
-    if (result.empty()) {
-        return std::unexpected(std::format("No car with id {} in job named {}", carid, jobname));
-    }
+
     try {
-        pqxx::row r = result[0];
-        FollowModelParams modelParams = {
-            r["follow_a"].as<float>(),
-            r["follow_b"].as<float>(),
-            r["follow_c"].as<float>()
-        };
-        return CarMetadata{modelParams, r["politeness"].as<float>(), r["desired_vel"].as<float>(), carid};
+        pqxx::row r = tx.exec(querystr).one_row();
+        FollowModelParams modelParams;
+        fromRow(modelParams, r);
+        CarMetadata meta{modelParams, carid};
+        fromRow(meta, r);
+        return meta;
     } catch(const std::exception& e) {
         return std::unexpected(std::format("Error getting Car Metadata: {}", e.what()));
     }
@@ -153,13 +132,17 @@ std::expected<std::vector<CarMetadata>, std::string> DBReader::queryCars(std::st
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
     pqxx::work tx{*connect};
-    std::string querystr = std::format("SELECT carid, follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE TrafficJobs.jobname = '{}'", jobname);
-
+    // @todo: Use CarData struct when united between Simulation and API side to generate the query
+    std::string querystr = "SELECT carid, follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE TrafficJobs.jobname = $1";
     std::vector<CarMetadata> data;
     
     try {
-        for (auto [carid, a, b, c, p, v] : tx.query<int, float, float, float, float, float>(querystr)){
-            data.push_back({{a,b,c}, p, v, carid});
+        for (pqxx::row r : tx.exec(querystr, pqxx::params{jobname})){
+            FollowModelParams modelParams;
+            fromRow(modelParams, r);
+            CarMetadata meta{modelParams};
+            fromRow(meta, r);
+            data.push_back(meta);
         }
     }
     catch(const std::exception& e){
@@ -174,7 +157,7 @@ std::expected<std::vector<CarMetadata>, std::string> DBReader::queryCars(std::st
 
 // RAW DATA 
 
-std::expected<RawData, std::string>  DBReader::queryData(std::string jobname, int carid){
+std::expected<RawData, std::string> DBReader::queryData(std::string jobname, int carid){
     std::string querystr = std::format("SELECT x, v, t, lane FROM snapshotData INNER JOIN TrafficJobs ON TrafficJobs.JobID = snapshotData.jobid WHERE TrafficJobs.jobname = '{}' and snapshotData.carid = {} ORDER BY snapshotData.t ASC", jobname, carid);
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
