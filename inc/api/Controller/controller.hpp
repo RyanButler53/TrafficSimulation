@@ -288,7 +288,6 @@ class Controller : public oatpp::web::server::api::ApiController {
         PATH(String, job, "job-name"),
         QUERIES(QueryParams, queryParams))
     {
-        OATPP_LOGI("Controller:", "Running a spatial query!");
         std::unordered_map<std::string, std::optional<double>> paramMap{
             {"x0", std::nullopt},
             {"x1", std::nullopt},
@@ -311,7 +310,6 @@ class Controller : public oatpp::web::server::api::ApiController {
 
     ENDPOINT("GET", "jobs/{job-name}/environment", environmentQuery,
         PATH(String, job, "job-name")){
-    OATPP_LOGI("Controller:", "Running a spatial query!");
         auto raw = dataManager_.queryEnvironment(job);
         return getReturnDto(raw, Controller::convertEnvironment);
     }
