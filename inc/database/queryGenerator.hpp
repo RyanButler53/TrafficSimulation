@@ -96,7 +96,7 @@ class QueryGenerator {
      * @return std::string SQL query getting all non-skipped fields from the database
      */
     template <typename T>
-    std::string select(std::string tail, std::vector<std::string> extraColumns = {}){
+    std::string select(std::string jobname, std::string tail, std::vector<std::string> extraColumns = {}){
 
         std::stringstream queryStream;
         queryStream << "SELECT ";
@@ -119,7 +119,10 @@ class QueryGenerator {
             queryStream << ", ";
         }
         queryStream.seekp(-2, std::ios::cur);
-        queryStream << " FROM " << getTable<^^T>() << tail;
+        std::string_view table = getTable<^^T>();
+        std::string innerjoin = std::format(" INNER JOIN TrafficJobs ON TrafficJobs.JobID = {}.JobID WHERE TrafficJobs.jobname = $1", table);
+        queryStream << " FROM " << table << innerjoin << tail;
+        
         return queryStream.str();
     }
 

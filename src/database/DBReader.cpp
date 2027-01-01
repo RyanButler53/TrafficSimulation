@@ -131,7 +131,7 @@ std::expected<CarMetadata, std::string>  DBReader::queryCars(std::string jobname
     if (!connect){return std::unexpected(connect.error());}
     pqxx::work tx{*connect};
 
-    std::string querystr = std::format("SELECT follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE jobname = '{}' and carid = {}", jobname, carid);
+    std::string querystr = std::format("SELECT follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE TrafficJobs.jobname = '{}' and carid = {}", jobname, carid);
     pqxx::result result = tx.exec(querystr);
     if (result.empty()) {
         return std::unexpected(std::format("No car with id {} in job named {}", carid, jobname));
@@ -153,7 +153,7 @@ std::expected<std::vector<CarMetadata>, std::string> DBReader::queryCars(std::st
     auto connect = getConnection(connectionStr_);
     if (!connect){return std::unexpected(connect.error());}
     pqxx::work tx{*connect};
-    std::string querystr = std::format("SELECT carid, follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE jobname = '{}'", jobname);
+    std::string querystr = std::format("SELECT carid, follow_a, follow_b, follow_c, politeness, desired_vel FROM CarData INNER JOIN TrafficJobs ON TrafficJobs.JobID = CarData.JobID WHERE TrafficJobs.jobname = '{}'", jobname);
 
     std::vector<CarMetadata> data;
     
@@ -267,10 +267,10 @@ std::expected<Environment, std::string> DBReader::queryEnvironment(std::string j
     pqxx::work tx{*connect};
 
     Environment env;
-    pqxx::params params{jobname};
     QueryGenerator qGen;
-    std::string segmentsQuery = qGen.select<Environment::LaneSegment>(" INNER JOIN TrafficJobs ON TrafficJobs.jobID = laneSegments.jobID WHERE TrafficJobs.jobname = $1 ORDER BY laneSegments.position ASC, laneSegments.segmentStart ASC");
-    std::string envQuery =  qGen.select<Environment>(" INNER JOIN TrafficJobs ON TrafficJobs.JobID = environment.jobID WHERE TrafficJobs.jobname = $1");
+    pqxx::params params{jobname};
+    std::string  segmentsQuery = qGen.select<Environment::LaneSegment>(jobname, " ORDER BY laneSegments.position ASC, laneSegments.segmentStart ASC");
+    std::string envQuery =  qGen.select<Environment>(jobname, "");
     try {
         pqxx::result res = tx.exec(segmentsQuery, params);
         for (const pqxx::row& r : res){
@@ -290,10 +290,6 @@ std::expected<Environment, std::string> DBReader::queryEnvironment(std::string j
 
         pqxx::row row = tx.exec(envQuery, params).one_row();
         fromRow(env, row);
-        // env.nlanes = row["numLanes"].as<int>();
-        // env.x0 = row["x0"].as<double>();
-        // env.xf = row["xf"].as<double>();
-
         return env;
 
     } catch(const std::exception& e) {
@@ -308,8 +304,8 @@ std::expected<Checkpoint, std::string> DBReader::queryCheckpoint(std::string job
     Checkpoint check;
     pqxx::params params{jobname, t};
     QueryGenerator qGen;
-    std::string factoryQuery =  qGen.select<CarFactoryState>(" INNER JOIN TrafficJobs ON TrafficJobs.jobID = carFactories.jobID WHERE TrafficJobs.jobname = $1 AND carFactories.time = $2");
-    std::string flowQuery =  qGen.select<FlowGeneratorState>(" INNER JOIN TrafficJobs ON TrafficJobs.JobID = flowGenerators.jobID WHERE TrafficJobs.jobname = $1 AND flowGenerators.time = $2", {"lane", "x"});
+    std::string factoryQuery =  qGen.select<CarFactoryState>(jobname, " AND carFactories.time = $2");
+    std::string flowQuery =  qGen.select<FlowGeneratorState>(jobname, " AND flowGenerators.time = $2", {"lane", "x"});
     pqxx::work tx{*connect};
 
     try {
