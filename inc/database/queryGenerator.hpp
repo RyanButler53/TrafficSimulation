@@ -26,53 +26,61 @@ struct Query {
 
 class QueryGenerator {
 
-    template <std::meta::info info>
+    template <typename T>
     std::string_view getTable(){
-        constexpr auto annotation = std::meta::annotations_of_with_type(info, ^^DBTags::Table)[0];
+        constexpr auto annotation = std::meta::annotations_of_with_type(^^T, ^^DBTags::Table)[0];
         static_assert(std::meta::is_annotation(annotation));
         std::string_view table = std::meta::extract<DBTags::Table>(std::meta::constant_of(annotation)).name;
         return table;
     }
 
+    template <std::meta::info mem>
+    void processMember(std::stringstream& queryStream){
+        std::string_view column;
+        // If the member is marked with DBTags::Column, then the column name must get extracted form it. 
+        static constexpr auto annotations = std::define_static_array(std::meta::annotations_of_with_type(mem, ^^DBTags::Column));
+        if constexpr(!annotations.empty()){
+            column = std::meta::extract<DBTags::Column>(std::meta::constant_of(annotations.front())).name;
+        } else {
+            column = std::meta::identifier_of(mem);
+        }
+        queryStream << column << ", ";
+    }
+
+    /// @brief Determines if a member should be skipped based on the DbTags::skipMem annotation
+    template <std::meta::info mem>
+    consteval bool skipMember(){
+        return !std::define_static_array(std::meta::annotations_of_with_type(mem, ^^DBTags::ExcludeFromTable)).empty();
+    }
+
     public:
 
     /**
-     * @brief Inserts object into table with specified primary keys (which are outside the struct)
+     * @brief Inserts object into table with specified additional keys and params
      * 
-     * @tparam T 
-     * @param tableName 
-     * @param obj 
-     * @param pkeys 
-     * @return std::string 
+     * @param obj Instance of T with members populated to send to database
+     * @param extraCols Extra columns not in type T to query for. Often used for primary keys
+     * @param initialParams Query parameters for initial columns in the prepared statement. These are often used for primary keys
+     * @return std::string SQL query corresponding with inserting the annotated members into the database
      */
     template <typename T>
-    Query insert(T obj, std::vector<std::string> pkeys, pqxx::params pkeysParams)
+    Query insert(T obj, std::vector<std::string> extraCols, pqxx::params initialParams)
         {
-        // Ge the table
-        std::string_view table = getTable<^^T>();
+        std::string_view table = getTable<T>();
 
         std::stringstream queryStream;
         queryStream << std::format("INSERT INTO {} (", table);
-        size_t numColumns = pkeys.size();
-        for (std::string pkey : pkeys){
+        size_t numColumns = extraCols.size();
+        for (std::string pkey : extraCols){
             queryStream << pkey << ", ";
         }
         static constexpr auto ctx = std::meta::access_context::current();
         template for (constexpr auto mem : std::define_static_array(std::meta::nonstatic_data_members_of(^^T, ctx))){
 
             // Skip member if it is annotated with skipMem annotation
-            if constexpr (!std::define_static_array(std::meta::annotations_of_with_type(mem, ^^DBTags::ExcludeFromTable)).empty()) {continue;}
-
-            std::string_view column;
-            // If the member is marked with DBTags::Column, then the column name must get extracted form it. 
-            static constexpr auto annotations = std::define_static_array(std::meta::annotations_of_with_type(mem, ^^DBTags::Column));
-            if constexpr(!annotations.empty()){
-                column = std::meta::extract<DBTags::Column>(std::meta::constant_of(annotations.front())).name;
-            } else {
-                column = std::meta::identifier_of(mem);
-            }
-            pkeysParams.append(obj.[:mem:]);
-            queryStream << column << ", ";
+            if constexpr (skipMember<mem>()) {continue;}
+            processMember<mem>(queryStream);
+            initialParams.append(obj.[:mem:]);
             ++numColumns;
         }
         queryStream.seekp(-2, std::ios::cur);
@@ -84,7 +92,7 @@ class QueryGenerator {
         queryStream << ")";
         std::string query = queryStream.str();
         query.pop_back();
-        return {query, pkeysParams};
+        return {query, initialParams};
     }
 
     /**
@@ -105,21 +113,11 @@ class QueryGenerator {
         }
         static constexpr auto ctx = std::meta::access_context::current();
         template for (constexpr auto mem : std::define_static_array(std::meta::nonstatic_data_members_of(^^T, ctx))){
-
-            // Skip member if it is annotated with skipMem annotation
-            if constexpr (!std::define_static_array(std::meta::annotations_of_with_type(mem, ^^DBTags::ExcludeFromTable)).empty()) {continue;}
-
-            // If the member is marked with DBTags::Column, then the column name must get extracted form it. 
-            static constexpr auto annotations = std::define_static_array(std::meta::annotations_of_with_type(mem, ^^DBTags::Column));
-            if constexpr(!annotations.empty()){
-                queryStream << std::meta::extract<DBTags::Column>(std::meta::constant_of(annotations.front())).name;
-            } else {
-                queryStream << std::meta::identifier_of(mem);
-            }
-            queryStream << ", ";
+            if constexpr (skipMember<mem>()) {continue;}
+            processMember<mem>(queryStream);
         }
         queryStream.seekp(-2, std::ios::cur);
-        std::string_view table = getTable<^^T>();
+        std::string_view table = getTable<T>();
         std::string innerjoin = std::format(" INNER JOIN TrafficJobs ON TrafficJobs.JobID = {}.JobID WHERE TrafficJobs.jobname = $1", table);
         queryStream << " FROM " << table << innerjoin << tail;
         

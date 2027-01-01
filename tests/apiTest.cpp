@@ -305,7 +305,7 @@ TEST_F(ApiTest, ValidRequests){
     response = requester.queryCarData("apiTest", 1500);
     ASSERT_TRUE(response.has_value()) << std::format("Error Querying for apiTest job: {}", response.error());
 
-    EXPECT_EQ(response->code, 400) << "Found data for a car that shouldn't exist!";
+    ASSERT_EQ(response->code, 400) << "Found data for a car that shouldn't exist!";
     EXPECT_TRUE(response->error().starts_with("Error getting Car Metadata: Expected 1 row from query"));
     EXPECT_TRUE(response->error().ends_with("got 0."));
 

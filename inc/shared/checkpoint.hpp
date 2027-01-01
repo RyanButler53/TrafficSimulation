@@ -22,7 +22,7 @@
  * @brief Struct encapsulating the state oxf the FlowGenerator. 
  * 
  */
-struct [[=DBTags::Table("flowGenerators")]]FlowGeneratorState {
+struct [[=DBTags::Table("flowGenerators")]] FlowGeneratorState {
     uint64_t rng; ///< Number of rng rolls
     std::string genDist; ///< Serialized state of the uniform generation rng (0-1)
     std::string v0Dist; ///< Serialized state of the initial velocity normal distribution
@@ -40,7 +40,7 @@ struct [[=DBTags::Table("flowGenerators")]]FlowGeneratorState {
  * @brief Struct representing the entire state of the CarFactory. 
  * 
  */
-struct [[=DBTags::Table("carFactories")]]CarFactoryState {
+struct [[=DBTags::Table("carFactories")]] CarFactoryState {
     std::string aDist; ///< Serialized state of the normal distribution for a term of the follow model
     std::string bDist; ///< Serialized state of the normal distribution for b term of the follow model
     std::string cDist; ///< Serialized state of the normal distribution for c term of the follow model
